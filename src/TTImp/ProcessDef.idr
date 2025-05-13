@@ -568,10 +568,10 @@ checkClause {vars} mult vis totreq hashit n opts nest env
           wvalTy' := weaken wvalTy
           eqTy : Term (xs :< MN "warg" 0)
                := apply vfc eqTyCon
-                           [ wvalTy'
-                           , wvalTy'
-                           , weaken wval
-                           , Local vfc (Just False) Z First
+                           [ (erased, wvalTy')
+                           , (erased, wvalTy')
+                           , (top, weaken wval)
+                           , (top, Local vfc (Just False) Z First)
                            ]
 
           scenv : Env Term (Scope.addInner xs wargs)
@@ -736,10 +736,10 @@ mkRunTime fc n
     mkCrash : {vars : _} -> String -> Term vars
     mkCrash msg
        = apply fc (Ref fc Func (UN $ Basic "prim__crash"))
-               [Erased fc Placeholder, PrimVal fc (Str msg)]
+               [(erased, Erased fc Placeholder), (top, PrimVal fc (Str msg))]
 
     matchAny : Term vars -> Term vars
-    matchAny (App fc f a) = App fc (matchAny f) (Erased fc Placeholder)
+    matchAny (App fc f c a) = App fc (matchAny f) c (Erased fc Placeholder)
     matchAny tm = tm
 
     makeErrorClause : {vars : _} -> Env Term vars -> Term vars -> Clause

@@ -66,6 +66,7 @@ record PatInfo (pvar : Name) (vars : Scope) where
   constructor MkInfo
   {idx : Nat}
   {name : Name}
+  multiplicity : RigCount -- Cached for using in the 'Case' block
   pat : Pat
   0 loc : IsVar name idx vars
   argType : ArgType vars -- Type of the argument being inspected (i.e.
@@ -76,15 +77,15 @@ covering
   show pi = show (pat pi) ++ " : " ++ show (argType pi)
 
 HasNames (PatInfo n vars) where
-  full gam (MkInfo pat loc argType)
+  full gam (MkInfo c pat loc argType)
      = do pat <- full gam pat
           argType <- full gam argType
-          pure $ MkInfo pat loc argType
+          pure $ MkInfo c pat loc argType
 
-  resolved gam (MkInfo pat loc argType)
+  resolved gam (MkInfo c pat loc argType)
      = do pat <- resolved gam pat
           argType <- resolved gam argType
-          pure $ MkInfo pat loc argType
+          pure $ MkInfo c pat loc argType
 
 {-
 NamedPats is a list of patterns on the LHS of a clause. Each entry in
@@ -234,7 +235,7 @@ GenWeaken ArgType where
   genWeakenNs p q (Stuck fty) = Stuck $ genWeakenNs p q fty
 
 Weaken (PatInfo p) where
-  weaken (MkInfo p el fty) = MkInfo p (Later el) (weaken fty)
+  weaken (MkInfo c p el fty) = MkInfo c p (Later el) (weaken fty)
 
 Weaken (NamedPats todo) where
   weaken [] = []
@@ -255,10 +256,10 @@ FreelyEmbeddable ArgType where
   embed (Known c t) = Known c (embed t)
 
 GenWeaken (PatInfo p) where
-  genWeakenNs p q (MkInfo pat loc at) = do
+  genWeakenNs p q (MkInfo c pat loc at) = do
     let MkNVar loc' = genWeakenNs p q $ MkNVar loc
     let at' = genWeakenNs p q at
-    MkInfo pat loc' at'
+    MkInfo c pat loc' at'
 
 GenWeaken (NamedPats todo) where
   genWeakenNs p q [] = []
@@ -296,15 +297,15 @@ HasNames (PatClause todo vars) where
      = [| MkPatClause (traverse (resolved gam) ns) (resolved gam nps) (pure i) (resolved gam rhs) |]
 
 0 IsConClause : PatClause (a :: todo) vars -> Type
-IsConClause (MkPatClause _ (MkInfo pat _ _ :: _) _ _) = IsConPat pat
+IsConClause (MkPatClause _ (MkInfo _ pat _ _ :: _) _ _) = IsConPat pat
 
 substInClause : {a, vars, todo : _} ->
                 {auto c : Ref Ctxt Defs} ->
                 FC -> Subset (PatClause (a :: todo) vars) IsConClause ->
                 Core (Subset (PatClause (a :: todo) vars) IsConClause)
-substInClause fc (Element (MkPatClause pvars (MkInfo pat pprf fty :: pats) pid rhs) isCons)
+substInClause fc (Element (MkPatClause pvars (MkInfo c pat pprf fty :: pats) pid rhs) isCons)
     = do pats' <- substInPats fc a (mkTerm vars pat) pats
-         pure $ Element (MkPatClause pvars (MkInfo pat pprf fty :: pats') pid rhs) isCons
+         pure $ Element (MkPatClause pvars (MkInfo c pat pprf fty :: pats') pid rhs) isCons
 
 data Partitions : List01 ne (PatClause (a :: todo) vars) -> Type where
      ConClauses : {a, todo, vars : _} ->
@@ -334,8 +335,8 @@ data ClauseType : PatClause (a :: todo) vars -> Type where
 
 namesIn : List Name -> Pat -> Bool
 namesIn pvars (PAs _ n p) = (n `elem` pvars) && namesIn pvars p
-namesIn pvars (PCon _ _ _ _ ps) = all (namesIn pvars) ps
-namesIn pvars (PTyCon _ _ _ ps) = all (namesIn pvars) ps
+namesIn pvars (PCon _ _ _ _ ps) = all (namesIn pvars) (map snd ps)
+namesIn pvars (PTyCon _ _ _ ps) = all (namesIn pvars) (map snd ps)
 namesIn pvars (PArrow _ _ s t) = namesIn pvars s && namesIn pvars t
 namesIn pvars (PDelay _ _ t p) = namesIn pvars t && namesIn pvars p
 namesIn pvars (PLoc _ n) = n `elem` pvars
@@ -343,8 +344,8 @@ namesIn pvars _ = True
 
 namesFrom : Pat -> List Name
 namesFrom (PAs _ n p) = n :: namesFrom p
-namesFrom (PCon _ _ _ _ ps) = concatMap namesFrom ps
-namesFrom (PTyCon _ _ _ ps) = concatMap namesFrom ps
+namesFrom (PCon _ _ _ _ ps) = concatMap namesFrom (map snd ps)
+namesFrom (PTyCon _ _ _ ps) = concatMap namesFrom (map snd ps)
 namesFrom (PArrow _ _ s t) = namesFrom s ++ namesFrom t
 namesFrom (PDelay _ _ t p) = namesFrom t ++ namesFrom p
 namesFrom (PLoc _ n) = [n]
@@ -356,12 +357,12 @@ clauseType : Phase -> (p : PatClause (a :: as) vars) -> ClauseType p
 -- Or, if we're compiling for runtime we won't be able to split on it, so
 -- also treat it as a variable
 -- Or, if it's an under-applied constructor then do NOT attempt to split on it!
-clauseType phase (MkPatClause pvars (MkInfo arg _ ty :: rest) pid rhs)
+clauseType phase (MkPatClause pvars (MkInfo _ arg _ ty :: rest) pid rhs)
     = maybe VarClause (\isCon => ConClause @{isCon}) $ getClauseType phase arg ty
   where
     -- used when we are tempted to split on a constructor: is
     -- this actually a fully applied one?
-    splitCon : Nat -> SnocList Pat -> Maybe (So True)
+    splitCon : Nat -> SnocList (RigCount, Pat) -> Maybe (So True)
     splitCon arity xs = toMaybe (arity == length xs) Oh
 
     -- used to get the remaining clause types
@@ -376,7 +377,7 @@ clauseType phase (MkPatClause pvars (MkInfo arg _ ty :: rest) pid rhs)
     getClauseType : Phase -> (p : Pat) -> ArgType vars -> Maybe (IsConPat p)
     getClauseType (CompileTime cr) (PCon _ _ _ a xs) (Known r t)
         = if (isErased r && not (isErased cr) &&
-             all (namesIn (pvars ++ concatMap namesFrom (getPatInfo rest))) xs)
+             all (namesIn (pvars ++ concatMap namesFrom (getPatInfo rest))) (map snd xs))
              then Nothing
              else splitCon a xs
     getClauseType phase (PAs _ _ p) t = getClauseType phase p t
@@ -416,6 +417,7 @@ data Group : List Name -> -- pattern variables still to process
              Scoped where
      ConGroup : {newargs : _} ->
                 Name -> (tag : Int) ->
+                List RigCount -> -- Cached from constructor type
                 List01 True (PatClause (newargs ++ todo) (vars <>< newargs)) ->
                 Group todo vars
      DelayGroup : {tyarg, valarg : _} ->
@@ -427,23 +429,23 @@ data Group : List Name -> -- pattern variables still to process
 
 covering
 {vars : _} -> {todo : _} -> Show (Group todo vars) where
-  show (ConGroup c t cs) = "Con " ++ show c ++ ": " ++ show cs
+  show (ConGroup c t _ cs) = "Con " ++ show c ++ ": " ++ show cs
   show (DelayGroup cs) = "Delay: " ++ show cs
   show (ConstGroup c cs) = "Const " ++ show c ++ ": " ++ show cs
 
-data GroupMatch : ConType -> List Pat -> Group todo vars -> Type where
+data GroupMatch : ConType -> List (RigCount, Pat) -> Group todo vars -> Type where
      ConMatch : {tag : Int} -> (0 _ : LengthMatch ps newargs) ->
                 GroupMatch (CName n tag) ps
-                  (ConGroup {newargs} n tag (MkPatClause pvs pats pid rhs :: rest))
+                  (ConGroup {newargs} n tag rigs (MkPatClause pvs pats pid rhs :: rest))
      DelayMatch : GroupMatch CDelay []
                     (DelayGroup {tyarg} {valarg} (MkPatClause pvs pats pid rhs :: rest))
      ConstMatch : GroupMatch (CConst c) []
                     (ConstGroup c (MkPatClause pvs pats pid rhs :: rest))
      NoMatch : GroupMatch ct ps g
 
-checkGroupMatch : (c : ConType) -> (ps : List Pat) -> (g : Group todo vars) ->
+checkGroupMatch : (c : ConType) -> (ps : List (RigCount, Pat)) -> (g : Group todo vars) ->
                   GroupMatch c ps g
-checkGroupMatch (CName x tag) ps (ConGroup {newargs} x' tag' (MkPatClause pvs pats pid rhs :: rest))
+checkGroupMatch (CName x tag) ps (ConGroup {newargs} x' tag' rigs (MkPatClause pvs pats pid rhs :: rest))
     = case checkLengthMatch ps newargs of
            Nothing => NoMatch
            Just prf => case (nameEq x x', decEq tag tag') of
@@ -486,31 +488,31 @@ getArgTys env (_ :: _) (Just t)
          pure [Stuck !(quote empty env t)]
 getArgTys _ _ _ = pure []
 
-nextNames' : (pats : List Pat) ->
+nextNames' : RigCount -> (pats : List (RigCount, Pat)) ->
              (ns : List Name) ->
              (0 _ : LengthMatch pats ns) ->
              List (ArgType vars) ->
              (args ** (SizeOf args, NamedPats args (vars <>< args)))
-nextNames' [] [] NilMatch _ = ([] ** (zero, []))
-nextNames' (p :: pats) (n :: ns) (ConsMatch prf) as
+nextNames' rig [] [] NilMatch _ = ([] ** (zero, []))
+nextNames' rig ((c, p) :: pats) (n :: ns) (ConsMatch prf) as
   = do let (ty, as) : (ArgType (vars :< n), List (ArgType vars))
            := case as of
                 [] => (Unknown, [])
                 (a :: as) => (weaken a, as)
-       let (args ** (l, ps)) = nextNames' pats ns prf as
-       (n :: args ** (suc l, weakensN l (MkInfo p First ty) :: genWeakenFishily l ps))
+       let (args ** (l, ps)) = nextNames' rig pats ns prf as
+       (n :: args ** (suc l, weakensN l (MkInfo (rigMult rig c) p First ty) :: genWeakenFishily l ps))
 
 nextNames : {vars : _} ->
             {auto i : Ref PName Int} ->
             {auto c : Ref Ctxt Defs} ->
-            FC -> String -> List Pat -> Maybe (NF vars) ->
+            RigCount -> FC -> String -> List (RigCount, Pat) -> Maybe (NF vars) ->
             Core (args ** (SizeOf args, NamedPats args (Scope.ext vars args)))
-nextNames _ _ [] _ = pure ([] ** (zero, []))
-nextNames {vars} fc root pats m_nty
+nextNames _ _ _ [] _ = pure ([] ** (zero, []))
+nextNames {vars} rig fc root pats m_nty
      = do (Element args p) <- mkNames pats
           let env = mkEnv fc vars
           argTys <- getArgTys env args m_nty
-          pure $ nextNames' pats args p argTys
+          pure $ nextNames' rig pats args p argTys
   where
     mkNames : (vars : List a) -> Core $ Subset (List Name) (LengthMatch vars)
     mkNames [] = pure (Element [] NilMatch)
@@ -520,12 +522,12 @@ nextNames {vars} fc root pats m_nty
              pure $ Element (n :: ns) (ConsMatch p)
 
 -- replace the prefix of patterns with 'pargs'
-newPats : (pargs : List Pat) -> (0 _ : LengthMatch pargs ns) ->
+newPats : (pargs : List (RigCount, Pat)) -> (0 _ : LengthMatch pargs ns) ->
           NamedPats (ns ++ todo) vars ->
           NamedPats ns vars
 newPats [] NilMatch rest = []
-newPats (newpat :: xs) (ConsMatch w) (pi :: rest)
-  = { pat := newpat } pi :: newPats xs w rest
+newPats ((c, newpat) :: xs) (ConsMatch w) (pi :: rest)
+  = { multiplicity := c, pat := newpat } pi :: newPats xs w rest
 
 updateNames : List (Name, Pat) -> List (Name, Name)
 updateNames = mapMaybe update
@@ -544,8 +546,8 @@ updatePatNames ns (pi :: ps)
         = case lookup n ns of
                Nothing => PAs fc n (update p)
                Just n' => PAs fc n' (update p)
-    update (PCon fc n i a ps) = PCon fc n i a (map update ps)
-    update (PTyCon fc n a ps) = PTyCon fc n a (map update ps)
+    update (PCon fc n i a ps) = PCon fc n i a (map @{Compose} update ps)
+    update (PTyCon fc n a ps) = PTyCon fc n a (map @{Compose} update ps)
     update (PArrow fc x s t) = PArrow fc x (update s) (update t)
     update (PDelay fc r t p) = PDelay fc r (update t) (update p)
     update (PLoc fc n)
@@ -566,8 +568,8 @@ groupCons fc fn pvars (x :: xs) {isCons = p :: ps}
     = foldlC (uncurry . gc) !(gc [] x p) $ pushIn xs ps
   where
     addConG : {vars', todo' : _} ->
-              Name -> (tag : Int) ->
-              List Pat -> NamedPats todo' vars' ->
+              RigCount -> Name -> (tag : Int) ->
+              List (RigCount, Pat) -> NamedPats todo' vars' ->
               Int -> (rhs : Term vars') ->
               (acc : List01 ne (Group todo' vars')) ->
               Core (List01 True (Group todo' vars'))
@@ -575,7 +577,7 @@ groupCons fc fn pvars (x :: xs) {isCons = p :: ps}
     -- add new pattern arguments for each of that constructor's arguments.
     -- The type of 'ConGroup' ensures that we refer to the arguments by
     -- the same name in each of the clauses
-    addConG {vars'} n tag pargs pats pid rhs []
+    addConG {vars'} {todo'} rig n tag pargs pats pid rhs []
         = do cty <- if n == UN (Basic "->")
                       then pure $ NBind fc (MN "_" 0) (Pi fc top Explicit (MkNFClosure defaultOpts (mkEnv fc vars') (NType fc (MN "top" 0)))) $
                               (\d, a => pure $ NBind fc (MN "_" 1) (Pi fc top Explicit (MkNFClosure defaultOpts (mkEnv fc vars') (NErased fc Placeholder)))
@@ -584,26 +586,26 @@ groupCons fc fn pvars (x :: xs) {isCons = p :: ps}
                               Just t <- lookupTyExact n (gamma defs)
                                    | Nothing => pure (NErased fc Placeholder)
                               nf defs (mkEnv fc vars') (embed t)
-             (patnames ** (l, newargs)) <- nextNames {vars=vars'} fc "e" pargs (Just cty)
+             (patnames ** (l, newargs)) <- nextNames {vars=vars'} rig fc "e" pargs (Just cty)
              -- Update non-linear names in remaining patterns (to keep
              -- explicit dependencies in types accurate)
-             let pats' = updatePatNames (updateNames (zip patnames pargs))
+             let pats' = updatePatNames (updateNames (zip patnames (map snd pargs)))
                                         (weakensN l pats)
              let clause = MkPatClause pvars (newargs ++ pats') pid (weakensN l rhs)
-             pure [ConGroup n tag [clause]]
-    addConG n tag pargs pats pid rhs (g :: gs) with (checkGroupMatch (CName n tag) pargs g)
-      addConG n tag pargs pats pid rhs
-              (ConGroup n tag (MkPatClause pvars ps tid tm :: rest) :: gs) | ConMatch {newargs} lprf
+             pure [ConGroup n tag (map fst pargs) [clause]]
+    addConG rig n tag pargs pats pid rhs (g :: gs) with (checkGroupMatch (CName n tag) pargs g)
+      addConG _ n tag pargs pats pid rhs
+              ((ConGroup n tag rigs ((MkPatClause pvars ps tid tm) :: rest)) :: gs) | (ConMatch {newargs} lprf)
         = do let newps = newPats pargs lprf ps
              let l = mkSizeOf newargs
-             let pats' = updatePatNames (updateNames (zip newargs pargs))
+             let pats' = updatePatNames (updateNames (zip newargs (map snd pargs)))
                                         (weakensN l pats)
              let newclause = MkPatClause pvars (newps ++ pats') pid (weakensN l rhs)
              -- put the new clause at the end of the group, since we
              -- match the clauses top to bottom.
-             pure $ ConGroup n tag (MkPatClause pvars ps tid tm :: rest ++ [newclause]) :: gs
-      addConG n tag pargs pats pid rhs (g :: gs) | NoMatch
-        = (g ::) <$> addConG n tag pargs pats pid rhs gs
+             pure $ ConGroup n tag rigs (MkPatClause pvars ps tid tm :: rest ++ [newclause]) :: gs
+      addConG rig n tag pargs pats pid rhs (g :: gs) | NoMatch
+        = (g ::) <$> addConG rig n tag pargs pats pid rhs gs
 
     -- This rather ugly special case is to deal with laziness, where Delay
     -- is like a constructor, but with a special meaning that it forces
@@ -620,7 +622,7 @@ groupCons fc fn pvars (x :: xs) {isCons = p :: ps}
                             do a' <- evalClosure d a
                                pure (NBind fc (MN "x" 0) (Pi fc top Explicit a)
                                        (\dv, av => pure (NDelayed fc LUnknown a'))))
-             ([tyname, argname] ** (l, newargs)) <- nextNames {vars=vars'} fc "e" [pty, parg]
+             ([tyname, argname] ** (l, newargs)) <- nextNames {vars=vars'} top fc "e" [(top, pty), (top, parg)]
                                                   (Just dty)
                 | _ => throw (InternalError "Error compiling Delay pattern match")
              let pats' = updatePatNames (updateNames [(tyname, pty),
@@ -632,7 +634,7 @@ groupCons fc fn pvars (x :: xs) {isCons = p :: ps}
       addDelayG pty parg pats pid rhs
           (DelayGroup (MkPatClause pvars ps tid tm :: rest) :: gs) | DelayMatch {tyarg} {valarg}
         = do let l = mkSizeOf [tyarg, valarg]
-             let newps = newPats [pty, parg] (ConsMatch (ConsMatch NilMatch)) ps
+             let newps = newPats [(top, pty), (top, parg)] (ConsMatch (ConsMatch NilMatch)) ps
              let pats' = updatePatNames (updateNames [(valarg, parg),
                                                       (tyarg, pty)])
                                         (weakensN l pats)
@@ -657,30 +659,30 @@ groupCons fc fn pvars (x :: xs) {isCons = p :: ps}
         = (g ::) <$> addConstG c pats pid rhs gs
 
     addGroup : {vars, todo, idx : _} ->
-               (pat : Pat) -> (0 _ : IsConPat pat) =>
+               RigCount -> (pat : Pat) -> (0 _ : IsConPat pat) =>
                (0 p : IsVar nm idx vars) ->
                NamedPats todo vars -> Int -> Term vars ->
                List01 ne (Group todo vars) ->
                Core (List01 True (Group todo vars))
     -- In 'As' replace the name on the RHS with a reference to the
     -- variable we're doing the case split on
-    addGroup (PAs fc n p) pprf pats pid rhs acc
-         = addGroup p pprf pats pid (substName zero n (Local fc (Just True) idx pprf) rhs) acc
-    addGroup (PCon cfc n t a pargs) pprf pats pid rhs acc
+    addGroup rig (PAs fc n p) pprf pats pid rhs acc
+         = addGroup rig p pprf pats pid (substName zero n (Local fc (Just True) idx pprf) rhs) acc
+    addGroup rig (PCon cfc n t a pargs) pprf pats pid rhs acc
          = if a == length pargs
-              then addConG n t (cast pargs) pats pid rhs acc
+              then addConG rig n t (cast pargs) pats pid rhs acc
               else throw (CaseCompile cfc fn (NotFullyApplied n))
-    addGroup (PTyCon cfc n a pargs) pprf pats pid rhs acc
+    addGroup rig (PTyCon cfc n a pargs) pprf pats pid rhs acc
          = if a == length pargs
-           then addConG n 0 (cast pargs) pats pid rhs acc
+           then addConG rig n 0 (cast pargs) pats pid rhs acc
            else throw (CaseCompile cfc fn (NotFullyApplied n))
-    addGroup (PArrow _ _ s t) pprf pats pid rhs acc
-         = addConG (UN $ Basic "->") 0 [s, t] pats pid rhs acc
+    addGroup rig (PArrow _ _ s t) pprf pats pid rhs acc
+         = addConG rig (UN $ Basic "->") 0 [(top, s), (top, t)] pats pid rhs acc
     -- Go inside the delay; we'll flag the case as needing to force its
     -- scrutinee (need to check in 'caseGroups below)
-    addGroup (PDelay _ _ pty parg) pprf pats pid rhs acc
+    addGroup _ (PDelay _ _ pty parg) pprf pats pid rhs acc
          = addDelayG pty parg pats pid rhs acc
-    addGroup (PConst _ c) pprf pats pid rhs acc
+    addGroup _ (PConst _ c) pprf pats pid rhs acc
          = addConstG c pats pid rhs acc
 
     gc : {a, vars, todo : _} ->
@@ -688,8 +690,8 @@ groupCons fc fn pvars (x :: xs) {isCons = p :: ps}
          (p : PatClause (a :: todo) vars) ->
          (0 _ : IsConClause p) ->
          Core (List01 True (Group todo vars))
-    gc acc (MkPatClause _ (MkInfo pat pprf _ :: pats) pid rhs) isCon
-        = addGroup pat pprf pats pid rhs acc
+    gc acc (MkPatClause _ (MkInfo c pat pprf _ :: pats) pid rhs) isCon
+        = addGroup c pat pprf pats pid rhs acc
 
 getFirstPat : NamedPats (p :: ps) ns -> Pat
 getFirstPat (p :: _) = pat p
@@ -981,7 +983,7 @@ mutual
     where
       altGroups : forall ne. List01 ne (Group todo vars) -> Core (List (CaseAlt vars))
       altGroups [] = pure $ toList $ DefaultCase <$> errorCase
-      altGroups (ConGroup {newargs} cn tag rest :: cs)
+      altGroups (ConGroup {newargs} cn tag rigs rest :: cs)
           = do crest <- match fc fn phase rest (map (weakensN (mkSizeOf newargs)) errorCase)
                cs' <- altGroups cs
                pure (ConCase cn tag newargs crest :: cs')
@@ -1006,7 +1008,7 @@ mutual
   -- the same variable (pprf) for the first argument. If not, the result
   -- will be a broken case tree... so we should find a way to express this
   -- in the type if we can.
-  conRule {a} fc fn phase cs@(MkPatClause pvars (MkInfo pat pprf fty :: pats) pid rhs :: rest) err
+  conRule {a} fc fn phase cs@(MkPatClause pvars (MkInfo _ pat pprf fty :: pats) pid rhs :: rest) err
       = do Element refinedcs _ <- pullOut <$> traverseList01 (substInClause fc) (pushIn cs isCons)
            groups <- groupCons fc fn pvars refinedcs
            ty <- case fty of
@@ -1027,19 +1029,19 @@ mutual
     where
       updateVar : PatClause (a :: todo) vars -> Core (PatClause todo vars)
       -- replace the name with the relevant variable on the rhs
-      updateVar (MkPatClause pvars (MkInfo (PLoc pfc n) prf fty :: pats) pid rhs)
+      updateVar (MkPatClause pvars (MkInfo _ (PLoc pfc n) prf fty :: pats) pid rhs)
           = pure $ MkPatClause (n :: pvars)
                         !(substInPats fc a (Local pfc (Just False) _ prf) pats)
                         pid (substName zero n (Local pfc (Just False) _ prf) rhs)
       -- If it's an as pattern, replace the name with the relevant variable on
       -- the rhs then continue with the inner pattern
-      updateVar (MkPatClause pvars (MkInfo (PAs pfc n pat) prf fty :: pats) pid rhs)
+      updateVar (MkPatClause pvars (MkInfo c (PAs pfc n pat) prf fty :: pats) pid rhs)
           = do pats' <- substInPats fc a (mkTerm _ pat) pats
                let rhs' = substName zero n (Local pfc (Just True) _ prf) rhs
-               updateVar (MkPatClause pvars (MkInfo pat prf fty :: pats') pid rhs')
+               updateVar (MkPatClause pvars (MkInfo c pat prf fty :: pats') pid rhs')
       -- match anything, name won't appear in rhs but need to update
       -- LHS pattern types based on what we've learned
-      updateVar (MkPatClause pvars (MkInfo pat prf fty :: pats) pid rhs)
+      updateVar (MkPatClause pvars (MkInfo _ pat prf fty :: pats) pid rhs)
           = pure $ MkPatClause pvars
                         !(substInPats fc a (mkTerm vars pat) pats) pid rhs
 
@@ -1062,13 +1064,13 @@ mutual
 
 export
 mkPat : {auto c : Ref Ctxt Defs} ->
-        (matchable : Bool) -> List Pat -> ClosedTerm -> ClosedTerm -> Core Pat
+        (matchable : Bool) -> List (RigCount, Pat) -> ClosedTerm -> ClosedTerm -> Core Pat
 mkPat _ [] orig (Ref fc Bound n) = pure $ PLoc fc n
 mkPat True args orig (Ref fc (DataCon t a) n) = pure $ PCon fc n t a (cast args)
 mkPat True args orig (Ref fc (TyCon a) n) = pure $ PTyCon fc n a (cast args)
 mkPat True args orig (Ref fc Func n)
   = do prims <- getPrimitiveNames
-       mtm <- normalisePrims (const True) isPConst True prims n (cast args) orig Env.empty
+       mtm <- normalisePrims (const True) isPConst True prims n (cast $ map snd args) orig Env.empty
        case mtm of
          Just tm => if tm /= orig -- check we made progress; if there's an
                                   -- unresolved interface, we might be stuck
@@ -1083,11 +1085,11 @@ mkPat True args orig (Ref fc Func n)
 mkPat True args orig (Bind fc x (Pi _ _ _ s) t)
     -- For (b:Nat) -> b, the codomain looks like b [__], but we want `b` as the pattern
     = case subst (Erased fc Placeholder) t of
-        App _ t'@(Ref fc Bound n) (Erased {}) => pure $ PArrow fc x !(mkPat True [] s s) !(mkPat False [] t' t')
+        App _ t'@(Ref fc Bound n) _ (Erased {}) => pure $ PArrow fc x !(mkPat True [] s s) !(mkPat False [] t' t')
         t' => pure $ PArrow fc x !(mkPat True [] s s) !(mkPat False [] t' t')
-mkPat True args orig (App fc fn arg)
+mkPat True args orig (App fc fn c@_ arg)
     = do parg <- mkPat True [] arg arg
-         mkPat True (parg :: args) orig fn
+         mkPat True ((c, parg) :: args) orig fn
 mkPat True args orig (As fc _ (Ref _ Bound n) ptm)
     = pure $ PAs fc n !(mkPat True [] ptm ptm)
 mkPat True args orig (As fc _ _ ptm)
@@ -1104,13 +1106,13 @@ mkPat _ args orig tm
         pure $ PUnmatchable (getLoc orig) orig
 
 export
-argToPat : {auto c : Ref Ctxt Defs} -> ClosedTerm -> Core Pat
-argToPat tm = mkPat True [] tm tm
+argToPat : {auto c : Ref Ctxt Defs} -> (RigCount, ClosedTerm) -> Core (RigCount, Pat)
+argToPat = traversePair $ \tm => mkPat True [] tm tm
 
 mkPatClause : {auto c : Ref Ctxt Defs} ->
               FC -> Name ->
               (args : List Name) -> ClosedTerm ->
-              Int -> (List Pat, ClosedTerm) ->
+              Int -> (List (RigCount, Pat), ClosedTerm) ->
               Core (PatClause args (cast args))
 mkPatClause fc fn args ty pid (ps, rhs)
     = maybe (throw (CaseCompile fc fn DifferingArgNumbers))
@@ -1126,25 +1128,25 @@ mkPatClause fc fn args ty pid (ps, rhs)
                   pure (MkPatClause [] ns pid (weakensN s rhs)))
             (checkLengthMatch args ps)
   where
-    mkNames : (vars : List Name) -> (ps : List Pat) ->
+    mkNames : (vars : List Name) -> (ps : List (RigCount, Pat)) ->
               (0 _ : LengthMatch vars ps) ->
               {n : _} -> (0 _ : HasLength n vars) ->
               List (ArgType [<]) ->
               Core (NamedPats vars (cast vars))
     mkNames [] [] NilMatch _ _ = pure []
-    mkNames (r :: args) (p :: ps) (ConsMatch eq) (S h) as
+    mkNames (r :: args) ((c, p) :: ps) (ConsMatch eq) (S h) as
       = do let (ty, as) : (ArgType ([<r] <>< args), List (ArgType [<]))
                := case as of
                       [] => (Unknown, [])
                       (a :: as) => (embed a, as)
-           let info = MkInfo {name=r} p (isVarFishily {outer=[<]} h) ty
+           let info = MkInfo {name=r} c p (isVarFishily {outer=[<]} h) ty
            rest <- mkNames args ps eq h as
            pure (info :: rewrite fishAsSnocAppend [<r] args in embed rest)
 
 export
 patCompile : {auto c : Ref Ctxt Defs} ->
              FC -> Name -> Phase ->
-             ClosedTerm -> List01 True (List Pat, ClosedTerm) ->
+             ClosedTerm -> List01 True (List (RigCount, Pat), ClosedTerm) ->
              Core (args ** CaseTree args)
 patCompile fc fn phase ty (p :: ps)
     = do let (ns ** n) = getNames 0 (fst p)
@@ -1161,7 +1163,7 @@ patCompile fc fn phase ty (p :: ps)
          pure (_ ** cases)
   where
     mkPatClausesFrom : Int -> (args : List Name) ->
-                       List01 ne (List Pat, ClosedTerm) ->
+                       List01 ne (List (RigCount, Pat), ClosedTerm) ->
                        Core (List01 ne (PatClause args (cast args)))
     mkPatClausesFrom i ns [] = pure []
     mkPatClausesFrom i ns (p :: ps)
@@ -1169,7 +1171,7 @@ patCompile fc fn phase ty (p :: ps)
              ps' <- mkPatClausesFrom (i + 1) ns ps
              pure (p' :: ps')
 
-    getNames : Int -> List Pat -> (ns : List Name ** SizeOf ns)
+    getNames : Int -> List (RigCount, Pat) -> (ns : List Name ** SizeOf ns)
     getNames i [] = ([] ** zero)
     getNames i (x :: xs) =
       let (ns ** n) = getNames (i + 1) xs
@@ -1177,9 +1179,9 @@ patCompile fc fn phase ty (p :: ps)
 
 toPatClause : {auto c : Ref Ctxt Defs} ->
               FC -> Name -> (ClosedTerm, ClosedTerm) ->
-              Core (List Pat, ClosedTerm)
+              Core (List (RigCount, Pat), ClosedTerm)
 toPatClause fc n (lhs, rhs)
-    = case getFnArgs lhs of
+    = case getFnArgsWithCounts lhs of
            (Ref ffc Func fn, args)
               => do defs <- get Ctxt
                     (np, _) <- getPosition n (gamma defs)
