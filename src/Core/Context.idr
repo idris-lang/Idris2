@@ -418,6 +418,11 @@ HasNames a => HasNames (List a) where
   resolved gam = traverse (resolved gam)
 
 export
+HasNames a => HasNames (SnocList a) where
+  full gam = traverse (full gam)
+  resolved gam = traverse (resolved gam)
+
+export
 HasNames a => HasNames (List1 a) where
   full gam = traverseList1 (full gam)
   resolved gam = traverseList1 (resolved gam)
@@ -600,11 +605,11 @@ mutual
 
 export
 HasNames (Env Term vars) where
-  full gam [] = pure Env.empty
-  full gam (b :: bs) = [| full gam b :: full gam bs |]
+  full gam [<] = pure Env.empty
+  full gam (bs :< b) = [| full gam bs :< full gam b |]
 
-  resolved gam [] = pure Env.empty
-  resolved gam (b :: bs) = [| resolved gam b :: resolved gam bs |]
+  resolved gam [<] = pure Env.empty
+  resolved gam (bs :< b) = [| resolved gam bs :< resolved gam b |]
 
 export
 HasNames Clause where
