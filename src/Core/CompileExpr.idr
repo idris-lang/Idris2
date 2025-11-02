@@ -4,7 +4,6 @@ module Core.CompileExpr
 
 import Core.TT
 
-import Data.List
 import Data.String
 import Data.Vect
 

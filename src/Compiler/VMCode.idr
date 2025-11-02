@@ -5,10 +5,12 @@ import Compiler.ANF
 import Core.CompileExpr
 import Core.TT
 
-import Libraries.Data.IntMap
 import Data.List
 import Data.String
 import Data.Vect
+import Data.String
+
+import Libraries.Data.IntMap
 
 %default covering
 

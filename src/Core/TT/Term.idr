@@ -9,7 +9,6 @@ import Core.TT.Binder
 import Core.TT.Primitive
 import Core.TT.Var
 
-import Data.List
 import Data.String
 
 import Libraries.Data.List.SizeOf
