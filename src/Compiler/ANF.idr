@@ -5,6 +5,7 @@ import Compiler.LambdaLift
 import Core.CompileExpr
 import Core.Context
 
+import Data.String
 import Data.SortedSet
 import Data.String
 import Data.Vect

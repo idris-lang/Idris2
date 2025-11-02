@@ -5,6 +5,7 @@ import Core.Env
 import Core.Normalise
 import Core.Value
 
+import Data.String
 import public Data.List1
 import Data.SortedSet
 import Data.String

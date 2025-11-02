@@ -39,6 +39,7 @@ import Data.Either
 import Data.List
 import Data.String
 import Data.Maybe
+
 import Libraries.Data.NameMap
 import Libraries.Data.WithDefault
 import Libraries.Text.PrettyPrint.Prettyprinter
