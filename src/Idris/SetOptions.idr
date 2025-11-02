@@ -6,8 +6,6 @@ import Core.Binary
 import Core.Directory
 import Core.Metadata
 import Core.Unify
-import Libraries.Utils.Path
-import Libraries.Data.List.Extra
 
 import Idris.CommandLine
 import Idris.Package.Types
@@ -23,6 +21,9 @@ import Data.String
 
 import System
 import System.Directory
+
+import Libraries.Utils.Path
+import Libraries.Data.List.Extra
 
 %default covering
 

@@ -22,6 +22,8 @@ import TTImp.Unelab
 
 import Parser.Source
 
+import Data.String
+
 %default covering
 
 showInfo : (Name, Int, GlobalDef) -> Core ()
