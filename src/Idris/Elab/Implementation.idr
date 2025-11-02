@@ -16,8 +16,8 @@ import TTImp.TTImp.Functor
 import TTImp.Unelab
 import TTImp.Utils
 
-import Control.Monad.State
 import Data.String
+import Control.Monad.State
 import Libraries.Data.ANameMap
 import Libraries.Data.NameMap
 

@@ -11,7 +11,6 @@ import TTImp.TTImp
 import Data.String
 
 import Libraries.Data.VarSet
-
 import Libraries.Data.List.SizeOf
 
 %default covering

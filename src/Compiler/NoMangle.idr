@@ -2,6 +2,9 @@
 module Compiler.NoMangle
 
 import Core.Context
+
+import Data.String
+
 import Libraries.Data.NameMap
 import Libraries.Data.NameMap.Traversable
 import Data.String

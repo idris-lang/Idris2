@@ -2,10 +2,11 @@ module Core.Case.CaseTree
 
 import Core.TT
 
+import Idris.Pretty.Annotations
+
 import Data.List
 import Data.So
 import Data.String
-import Idris.Pretty.Annotations
 
 import Libraries.Data.NameMap
 import Libraries.Text.PrettyPrint.Prettyprinter
