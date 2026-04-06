@@ -114,7 +114,10 @@ parameters {auto c : Ref Ctxt Defs}
   normalisePrims boundSafe viewConstant all prims n args tm env
      = do let True = isPrimName prims !(getFullName n) -- is a primitive
                 | _ => pure Nothing
-          let (_ :< mc) = reverse args -- with at least one argument
+          -- fromString String implementation "good" has arguments
+          -- [<String, implementation, "good"]. Take the literal from the
+          -- end
+          let (_ :< mc) = args -- with at least one argument
                 | _ => pure Nothing
           let (Just c) = viewConstant mc -- that is a constant
                 | _ => pure Nothing
