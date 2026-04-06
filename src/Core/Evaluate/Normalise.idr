@@ -34,6 +34,11 @@ Show EvalFlags where
   show (Holes HolesAll) = "HolesAll"
   show (Holes HolesArgs) = "HolesArgs"
 
+keepBinder : EvalFlags -> Bool
+keepBinder KeepAs = True
+keepBinder (Holes _) = True
+keepBinder _ = False
+
 export
 apply : FC -> Value f vars -> RigCount -> Core (Glued vars) -> Core (Glued vars)
 apply fc (VBind _ _ (Lam _ _ _ _) sc) _ arg = sc arg
@@ -142,7 +147,9 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
   runOp : {ar, vars : _} ->
           FC -> PrimFn ar -> Vect ar (Glued vars) -> Core (NF vars)
   runOp fc op args
-      = do args' <- traverseVect expand args
+      = do args' <- case eflags of
+                         Full => traverseVect expandApps args
+                         _ => pure (believe_me args)
            -- If it gets stuck, return the glued args, not the values
            case getOp op args' of
              Just res => pure res
@@ -223,6 +230,19 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
   tryAlt {vars} locs env (VTCon _ n a sp) (ConCase _ n' _ cscope) stuck
       = if n == n' then Just (evalCaseScope locs env (cast sp) cscope stuck)
            else Nothing
+  tryAlt {vars} locs env (VPrimVal _ (PrT t)) (ConCase _ n _ cscope) stuck
+      = if isConstantType n == Just t
+           then Just (evalCaseScope {vars} locs env [] cscope stuck)
+           else Nothing
+  tryAlt {vars} locs env (VType _ _) (ConCase _ (UN (Basic "Type")) _ cscope) stuck
+      = Just (evalCaseScope {vars} locs env [] cscope stuck)
+  tryAlt {vars} locs env (VBind pfc x (Pi fc' r e aty) scty)
+         (ConCase _ (UN (Basic "->")) _ cscope) stuck
+      = Just (evalCaseScope {vars} locs env
+                [ MkSpineEntry fc' r (pure aty)
+                , MkSpineEntry fc' r
+                     (pure (VBind pfc x (Lam fc' r e aty) scty))
+                ] cscope stuck)
   tryAlt locs env (VDelay _ _ ty arg) (DelayCase _ ty' arg' rhs) stuck
       = Just (eval (locs :< pure ty :< pure arg) env rhs)
   tryAlt locs env (VPrimVal _ c) (ConstCase _ c' rhs) stuck
@@ -275,7 +295,7 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
                        -- Don't expand in totality mode or we might reduce too
                        -- much
                        Totality => believe_me $ eval locs env sc
-                       _ => expand !(eval locs env sc)
+                       _ => expandApps !(eval locs env sc)
            locs' <- case sc of
                          Local _ _ _ p => pure $ updateEnv locs p (pure (asGlued sc'))
                          _ => pure locs
@@ -297,11 +317,6 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
            else case getLet p env of
                      Nothing => pure loc
                      Just val => eval [<] env val
-    where
-      keepBinder : EvalFlags -> Bool
-      keepBinder KeepAs = True
-      keepBinder (Holes _) = True
-      keepBinder _ = False
   evalLocal env fc First (locs :< x) = x
   evalLocal env fc (Later p) (locs :< x) = evalLocal env fc p locs
 
@@ -410,10 +425,24 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
               FC -> LazyReason -> Term (vars ++ free) ->
               Core (Glued vars)
   evalForce locs env fc r tm =
-      do val <- eval locs env tm
-         VDelay _ _ _ arg <- expand val
-             | tm' => pure $ VForce fc r val [<]
-         pure arg
+      do
+         val <- eval locs env tm
+
+         keepForce val
+
+      where
+        keepForce : Glued vars -> Core (Glued vars)
+        keepForce val = pure $ VForce fc r val [<]
+
+        fallback : Glued vars -> Core (Glued vars)
+        fallback val =
+           -- we may get stuck by expanding value when it produces same function which was passed
+           -- to expand
+           do VDelay _ _ _ arg <- expand val
+                  | tm' => keepForce val
+
+              -- Force over Delay removes any delaying
+              pure arg
 
   evalPrimOp : {vars, free: _} -> {arity : _} ->
                LocalEnv free vars ->
@@ -429,6 +458,20 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
       evalArgs [] = pure []
       evalArgs (a :: as) = pure $ !(eval locs env a) :: !(evalArgs as)
 
+  evalPrimApp : {vars : _} ->
+                Glued vars -> Core (Glued vars)
+  evalPrimApp app@(VApp fc _ n spine _)
+      = do n' <- getFullName n
+           let Just prim = find (\p => opName (fn p) == n') allPrimitives
+                | Nothing => pure app
+           let Just args = toVect (arity prim) (toList spine)
+                | Nothing => pure app
+           res <- runOp fc (fn prim) !(traverseVect value args)
+           case res of
+                VPrimOp {} => pure app
+                _ => pure (asGlued res)
+  evalPrimApp app = pure app
+
 --   Declared above with this type:
 --   eval : LocalEnv free vars ->
 --          Env Term vars ->
@@ -441,14 +484,14 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
        = evalMeta locs env fc n i scope
   eval locs env (Bind fc x b sc) = evalBind locs env fc x b sc
   eval locs env tm@(App fc fn q arg)
-      = apply fc !(eval locs env fn) q (eval locs env arg)
+      = do app <- apply fc !(eval locs env fn) q (eval locs env arg)
+           if keepBinder eflags
+              then evalPrimApp app
+              else pure app
   eval locs env (As fc use as pat)
-      = case eflags of
-             KeepAs => pure $ VAs fc use !(eval locs env as)
-                                         !(eval locs env pat)
-             Holes _ => pure $ VAs fc use !(eval locs env as)
-                                            !(eval locs env pat)
-             _ => eval locs env pat
+      = if keepBinder eflags
+            then pure $ VAs fc use !(eval locs env as) !(eval locs env pat)
+            else eval locs env pat
   eval locs env (Case fc t r sc ty alts)
       = evalCase locs env fc t r sc ty alts
   eval locs env (TDelayed fc r tm)
