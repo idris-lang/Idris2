@@ -10,6 +10,7 @@ import Core.Name.CompatibleVars
 
 import Data.String
 import Data.SnocList.Quantifiers
+import Data.Vect
 
 import Libraries.Data.NameMap
 import Libraries.Data.NameMap.Traversable
@@ -314,6 +315,11 @@ mutual
       = findSC InDelay eqs args substs tm
   findSC g eqs args substs (VBind _ _ (Lam _ _ _ _) sc)
       = findSC g eqs args substs !(sc nextVar)
+  findSC g eqs args substs (VBind _ _ (Let _ erased (VAs _ UseRight (VApp _ Bound n [<] _) as) _) sc)
+      = do let substs' = addSubstitution n as substs
+           -- No mix the following: $ !(findSC g eqs args substs as) ++ !(findSC g eqs args substs' !(sc nextVar))
+           -- because `as` came from erased, so, no actual structural decrease
+           findSC g eqs args substs' !(sc nextVar)
   findSC g eqs args substs (VBind fc n b sc)
       = do v <- nextVar
            pure $ !(findSCbinder b) ++ !(findSC g eqs args substs !(sc (pure v)))
