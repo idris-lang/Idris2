@@ -432,6 +432,18 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
       do
          val <- eval locs env tm
 
+         -- Refs should be returned without any expanding if they are non-inlinable functions
+         let (Ref fc' Func n, _) = getFnArgsSpine tm
+             | _ => fallback val
+
+         -- vRef-like is returned, need to check is evaluation was happened actually by check at next step
+         (VApp _ Func nm [<] _) <- evalRef locs env fc' Func n
+             | _ => fallback val
+
+         -- no evaluation is happened, so, we should skip expanding step
+         let True = n == nm
+             | _ => fallback val
+
          keepForce val
 
       where
