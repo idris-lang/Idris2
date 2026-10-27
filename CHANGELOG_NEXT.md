@@ -132,6 +132,7 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed `Inf`/`Lazy` unification: they are no longer treated as equal without
   conversion, and required `force`/`delay` wrappers are now inserted or removed
   automatically when converting between them (#3938).
+* Optimised termination checker.
 
 ### Building/Packaging changes
 
