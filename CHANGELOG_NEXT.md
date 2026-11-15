@@ -178,6 +178,12 @@ should target this file (`CHANGELOG_NEXT`).
   foreign call such as `usleep`. The `chez/channels009` test, turned off
   because it blocked the Windows CI, is enabled again.
 
+#### Gambit Backend
+
+* Definitions are emitted in dependency order, as on Chez and Racket. A
+  top-level constant that used a constant printed after it stopped the
+  program when it started.
+
 ### Library changes
 
 #### Base
