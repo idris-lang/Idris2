@@ -124,6 +124,7 @@ should target this file (`CHANGELOG_NEXT`).
   and being usable in source code (#3960).
 * Fixed incorrect runtime case tree building caused by erasure (#1974, #2790).
 * Fixed linearity checking of function domains (#3913).
+* Preserve explicitly specified multiplicities of lambda arguments (#3914).
 
 ### Building/Packaging changes
 
