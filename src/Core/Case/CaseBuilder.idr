@@ -1113,7 +1113,10 @@ mutual
                Core (CaseTree vars)
   caseGroups {vars} fc fn phase c el ty gs errorCase
       = do g <- altGroups gs
-           pure (TCase fc c _ el (resolveNames vars ty) g)
+           let fc' = case getLoc ty of
+                        EmptyFC => fc
+                        tyfc => tyfc
+           pure (TCase fc' c _ el (resolveNames vars ty) g)
     where
       mkScope : forall vars . (vs : SnocList Name) ->
                               (ms : SnocList RigCount) ->
