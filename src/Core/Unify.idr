@@ -73,13 +73,15 @@ Show UnifyMode where
 -- explicit force or delay to the first argument to unification. This says
 -- which to add, if any. Can only added at the very top level.
 public export
-data AddLazy = NoLazy | AddForce LazyReason | AddDelay LazyReason
+data AddLazy = NoLazy
+             | AddForce (List LazyReason)
+             | AddDelay (List LazyReason)
 
 export
 Show AddLazy where
   show NoLazy = "NoLazy"
-  show (AddForce _) = "AddForce"
-  show (AddDelay _) = "AddDelay"
+  show (AddForce r) = "AddForce " ++ show r
+  show (AddDelay r) = "AddDelay " ++ show r
 
 public export
 record UnifyResult where
@@ -108,6 +110,18 @@ success = MkUnifyResult [] False [] NoLazy
 
 solvedHole : Int -> UnifyResult
 solvedHole n = MkUnifyResult [] True [n] NoLazy
+
+addDelay : LazyReason -> AddLazy -> Core AddLazy
+addDelay r NoLazy = pure (AddDelay [r])
+addDelay r (AddDelay rs) = pure (AddDelay (r :: rs))
+addDelay r (AddForce rs) -- We expect this never to happen
+    = throw $ InternalError "Trying to add delay after already adding force to the same term"
+
+addForce : LazyReason -> AddLazy -> Core AddLazy
+addForce r NoLazy = pure (AddForce [r])
+addForce r (AddForce rs) = pure (AddForce (r :: rs))
+addForce r (AddDelay rs) -- We expect this never to happen
+    = throw $ InternalError "Trying to add force after already adding delay to the same term"
 
 public export
 interface Unify tm where
@@ -1279,11 +1293,13 @@ mutual
             -- given type delayed, expected unknown, so let's wait and see
             -- what the expected type turns out to be
             then postpone loc mode "Postponing in lazy" env x tmy
-            else do vs <- unify (lower mode) loc env tmx tmy
-                    pure ({ addLazy := AddForce r } vs)
+            else do vs <- unifyWithLazy (lower mode) loc env tmx tmy
+                    addLazy' <- addForce r (addLazy vs)
+                    pure ({ addLazy := addLazy' } vs)
     unifyWithLazyD _ _ mode loc env tmx (NDelayed _ r tmy)
-       = do vs <- unify (lower mode) loc env tmx tmy
-            pure ({ addLazy := AddDelay r } vs)
+       = do vs <- unifyWithLazy (lower mode) loc env tmx tmy
+            addLazy' <- addDelay r (addLazy vs)
+            pure ({ addLazy := addLazy' } vs)
     unifyWithLazyD _ _ mode loc env tmx tmy
        = unify mode loc env tmx tmy
 
@@ -1412,6 +1428,60 @@ forceMeta r (S k) (Bind fc n b sc)
     = Bind fc n b (forceMeta r k sc)
 forceMeta r envb tm = TForce (getLoc tm) r tm
 
+export
+wrapLazy : {auto c : Ref Ctxt Defs} ->
+           {vars : _} ->
+           FC -> Env Term vars ->
+           AddLazy -> Term vars -> Glued vars ->
+           Core (Term vars, Glued vars)
+wrapLazy _ _ NoLazy tm got = pure (tm, got)
+wrapLazy fc env (AddForce rs) tm got
+    = do defs <- get Ctxt
+         ty <- getTerm got
+         ty <- normaliseHoles defs env ty
+         log "unify.lazy" 5 $ "Add forces: " ++ show rs
+         logTerm "unify.lazy" 5 "Got term" tm
+         logTerm "unify.lazy" 5 "Got type" ty
+         (tm', ty') <- go rs tm ty
+         logTerm "unify.lazy" 5 "Wrapped term" tm'
+         logTerm "unify.lazy" 5 "Wrapped type" ty'
+         pure (tm', gnf env ty')
+  where
+    go : List LazyReason -> Term vars -> Term vars -> Core (Term vars, Term vars)
+    go [] tm ty = pure (tm, ty)
+    go rs tm (Erased _ (Dotted ty)) = go rs tm ty
+    go (r :: rest) tm (TDelayed _ r' ty)
+      = do when (r /= r') $ -- We expect this never to happen
+             throw $ InternalError $ "Type mismatch in wrapLazy: expected delayed type with reason " ++ show r ++ ", got " ++ show r'
+           mapFst (TForce fc r) <$> go rest tm ty
+    go _ _ ty -- We expect this never to happen
+      = throw $ InternalError $ "Type mismatch in wrapLazy: expected delayed type, got " ++ show !(toFullNames ty)
+wrapLazy fc env (AddDelay rs) tm got
+    = do ty <- getTerm got
+         log "unify.lazy" 5 $ "Add delays: " ++ show rs
+         logTerm "unify.lazy" 5 "Got term" tm
+         logTerm "unify.lazy" 5 "Got type" ty
+         (tm', ty') <- go rs tm ty
+         logTerm "unify.lazy" 5 "Wrapped term" tm'
+         logTerm "unify.lazy" 5 "Wrapped type" ty'
+         pure (tm', gnf env ty')
+  where
+    go : List LazyReason -> Term vars -> Term vars -> Core (Term vars, Term vars)
+    go [] tm ty = pure (tm, ty)
+    go (r :: rest) tm ty
+      = do (tm', ty') <- go rest tm ty
+           pure (TDelay fc r ty' tm', TDelayed (getLoc ty) r ty')
+
+wrapLazyMeta : {auto c : Ref Ctxt Defs} ->
+               FC -> Nat -> AddLazy -> ClosedTerm ->
+               Core ClosedTerm
+wrapLazyMeta _ _ NoLazy tm = pure tm
+wrapLazyMeta fc envb vs tm = go envb Env.empty tm
+  where
+    go : {vars : _} -> Nat -> Env Term vars -> Term vars -> Core (Term vars)
+    go (S k) env (Bind fc n b sc) = Bind fc n b <$> go k (b :: env) sc
+    go _ env tm = fst <$> wrapLazy fc env vs tm !(getType env tm)
+
 -- Check whether it's worth trying a search again, based on what went wrong
 recoverable : Error -> Bool
 recoverable (UndefinedName {}) = False
@@ -1466,26 +1536,14 @@ retryGuess mode smode (hid, (loc, hname))
                                      _ => mode
                     cs <- retry umode constr
                     case constraints cs of
-                         [] => do tm' <- case addLazy cs of
-                                           NoLazy => pure tm
-                                           AddForce r => pure $ forceMeta r envb tm
-                                           AddDelay r =>
-                                              do ty <- getType Env.empty tm
-                                                 logTerm "unify.retry" 5 "Retry Delay" tm
-                                                 pure $ delayMeta r envb !(getTerm ty) tm
+                         [] => do tm' <- wrapLazyMeta loc envb (addLazy cs) tm
                                   let gdef = { definition := PMDef (MkPMDefInfo NotHole True False)
                                                                    Scope.empty (STerm 0 tm') (STerm 0 tm') [] } def
                                   logTerm "unify.retry" 5 ("Resolved " ++ show hname) tm'
                                   ignore $ addDef (Resolved hid) gdef
                                   removeGuess hid
                                   pure (holesSolved cs)
-                         newcs => do tm' <- case addLazy cs of
-                                           NoLazy => pure tm
-                                           AddForce r => pure $ forceMeta r envb tm
-                                           AddDelay r =>
-                                              do ty <- getType Env.empty tm
-                                                 logTerm "unify.retry" 5 "Retry Delay (constrained)" tm
-                                                 pure $ delayMeta r envb !(getTerm ty) tm
+                         newcs => do tm' <- wrapLazyMeta loc envb (addLazy cs) tm
                                      let gdef = { definition := Guess tm' envb newcs } def
                                      ignore $ addDef (Resolved hid) gdef
                                      pure False
