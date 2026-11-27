@@ -193,7 +193,7 @@ exactlyOne {vars} fc env top target all
                        commit
                        pure res
               [] => throw (CantSolveGoal fc (gamma !(get Ctxt)) Env.empty top Nothing)
-              rs => throw (AmbiguousSearch fc env !(quote env target)
+              rs => throw (AmbiguousSearch fc env !(quoteError env target)
                              !(traverse normRes rs))
   where
     normRes : (Term vars, Defs, UState) -> Core (Term vars)
