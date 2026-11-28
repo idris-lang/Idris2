@@ -34,6 +34,11 @@ Show EvalFlags where
   show (Holes HolesAll) = "HolesAll"
   show (Holes HolesArgs) = "HolesArgs"
 
+keepBinder : EvalFlags -> Bool
+keepBinder KeepAs = True
+keepBinder (Holes _) = True
+keepBinder _ = False
+
 export
 apply : FC -> Value f vars -> RigCount -> Core (Glued vars) -> Core (Glued vars)
 apply fc (VBind _ _ (Lam _ _ _ _) sc) _ arg = sc arg
@@ -142,7 +147,9 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
   runOp : {ar, vars : _} ->
           FC -> PrimFn ar -> Vect ar (Glued vars) -> Core (NF vars)
   runOp fc op args
-      = do args' <- traverseVect expandApps args
+      = do args' <- case eflags of
+                         Full => traverseVect expandApps args
+                         _ => pure (believe_me args)
            -- If it gets stuck, return the glued args, not the values
            case getOp op args' of
              Just res => pure res
@@ -322,11 +329,6 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
            else case getLet p env of
                      Nothing => pure loc
                      Just val => eval [<] env val
-    where
-      keepBinder : EvalFlags -> Bool
-      keepBinder KeepAs = True
-      keepBinder (Holes _) = True
-      keepBinder _ = False
   evalLocal env fc First (locs :< x) = x
   evalLocal env fc (Later p) (locs :< x) = evalLocal env fc p locs
 
@@ -512,6 +514,20 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
       evalArgs [] = pure []
       evalArgs (a :: as) = pure $ !(eval locs env a) :: !(evalArgs as)
 
+  evalPrimApp : {vars : _} ->
+                Glued vars -> Core (Glued vars)
+  evalPrimApp app@(VApp fc _ n spine _)
+      = do n' <- getFullName n
+           let Just prim = find (\p => opName (fn p) == n') allPrimitives
+                | Nothing => pure app
+           let Just args = toVect (arity prim) (toList spine)
+                | Nothing => pure app
+           res <- runOp fc (fn prim) !(traverseVect value args)
+           case res of
+                VPrimOp {} => pure app
+                _ => pure (asGlued res)
+  evalPrimApp app = pure app
+
 --   Declared above with this type:
 --   eval : LocalEnv free vars ->
 --          Env Term vars ->
@@ -525,14 +541,14 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
        = evalMeta locs env fc n i scope
   eval locs env (Bind fc x b sc) = evalBind locs env fc x b sc
   eval locs env tm@(App fc fn q arg)
-      = apply fc !(eval locs env fn) q (mkClosure locs env arg)
+      = do app <- apply fc !(eval locs env fn) q (mkClosure locs env arg)
+           if keepBinder eflags
+              then evalPrimApp app
+              else pure app
   eval locs env (As fc use as pat)
-      = case eflags of
-             KeepAs => pure $ VAs fc use !(eval locs env as)
-                                         !(eval locs env pat)
-             Holes _ => pure $ VAs fc use !(eval locs env as)
-                                            !(eval locs env pat)
-             _ => case (eflags, use) of
+      = if keepBinder eflags
+            then pure $ VAs fc use !(eval locs env as) !(eval locs env pat)
+            else case (eflags, use) of
                     -- establish connection with potentially missed forced eqs
                     (Totality, UseRight) => pure $ VAs fc use !(eval locs env as)
                                                 !(eval locs env pat)
