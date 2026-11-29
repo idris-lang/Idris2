@@ -212,7 +212,8 @@ checkLambda rig_in elabinfo nest env fc rigl info n argTy scope (Just expty_in)
                     let prunedConstraints = filter (not . isResolved allCs) lambdaConstraints
                     if null prunedConstraints
                        then pure (lamTerm, lamType)
-                       else do ctm <- newConstant fc rig env lamTerm lamTerm prunedConstraints
+                       else do cty <- getTerm lamType
+                               ctm <- newConstant fc rig env lamTerm cty prunedConstraints
                                pure (ctm, lamType)
               _ => inferLambda rig elabinfo nest env fc rigl info n argTy scope (Just expty_in)
 
