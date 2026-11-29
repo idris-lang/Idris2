@@ -122,9 +122,7 @@ int idris2_system(const char *command) {
 
 // A Chez call that lets other threads run cannot take a string. So the caller
 // copies the command first, and `idris2_systemCopy` frees the copy.
-void *idris2_copyCommand(const char *command) {
-  return strdup(command);
-}
+void *idris2_copyCommand(const char *command) { return strdup(command); }
 
 int idris2_systemCopy(void *command) {
   if (command == NULL) // the copy failed
