@@ -446,7 +446,7 @@ mutual
     show (WithClause fc lhs rig wval prf flags block)
        = show lhs
        ++ " with " ++ showCount rig ++ "(" ++ show wval ++ ")"
-          -- TODO: remove `the` after fix idris-lang/Idris2#3418
+          -- TODO: remove `the` after Idris 0.9.0 has been released
        ++ maybe "" (the (_ -> _) $ \(rg, nm) => " proof " ++ showCount rg ++ show nm) prf
        ++ "\n\t" ++ show block
     show (ImpossibleClause fc lhs)
