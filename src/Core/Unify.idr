@@ -1288,6 +1288,10 @@ mutual
 
     unifyWithLazyD _ _ mode loc env (NDelayed _ _ tmx) (NDelayed _ _ tmy)
        = unify (lower mode) loc env tmx tmy
+    unifyWithLazyD _ _ mode loc env (NErased _ (Dotted tmx)) tmy
+      = unifyWithLazy mode loc env tmx tmy
+    unifyWithLazyD _ _ mode loc env tmx (NErased _ (Dotted tmy))
+      = unifyWithLazy mode loc env tmx tmy
     unifyWithLazyD _ _ mode loc env x@(NDelayed _ r tmx) tmy
        = if isHoleApp tmy && not (umode mode == InMatch)
             -- given type delayed, expected unknown, so let's wait and see
