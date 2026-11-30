@@ -167,6 +167,8 @@ findLinear top bound rig tm
                                     !(findLinArg rig sc' as)
                  else do sc' <- sc defs (toClosure defaultOpts Env.empty (Ref fc Bound x))
                          findLinArg rig sc' as
+      findLinArg rig ty@(NBind _ x (Pi _ c _ _) sc) (TDelay _ _ _ arg :: as)
+          = findLinArg rig ty (arg :: as)
       findLinArg rig (NBind fc x (Pi _ c _ _) sc) (a :: as)
           = do defs <- get Ctxt
                pure $ !(findLinear False bound (c |*| rig) a) ++
