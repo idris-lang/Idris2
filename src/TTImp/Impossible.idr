@@ -70,8 +70,27 @@ badClause fn exps autos named
                         (.val) <$> autos,
                         mapSnd (.val) <$> named)))
 
+expandNest : NestedNames vars -> Name -> Maybe (Name, Nat)
+expandNest nest n
+      -- TODO: remove `the` after fix idris-lang/Idris2#3418
+    = flip map (lookup n (names nest)) $ the (_ -> _) $ \(mn, args, _) =>
+                  (fromMaybe n mn, length args)
+
+skipArgs : {auto c : Ref Ctxt Defs} ->
+           {auto q : Ref QVar Int} ->
+           Nat -> ClosedTerm -> ClosedNF -> Core (ClosedTerm, ClosedNF)
+skipArgs Z fn ty = pure (fn, ty)
+skipArgs (S n) fn (NBind _ _ (Pi {}) sc)
+    = do let fc = getLoc fn
+         e' <- nextVar fc
+         defs <- get Ctxt
+         skipArgs n (App fc fn e') !(sc defs (toClosure defaultOpts Env.empty e'))
+skipArgs (S n) fn ty
+    = throw $ InternalError "Impossible happened: expected Pi-type, but got \{show ty}"
+
 parameters {auto c : Ref Ctxt Defs}
            {auto s : Ref Syn SyntaxInfo}
+           (nest : NestedNames vars)
   mutual
     processArgs : {auto q : Ref QVar Int} ->
                   Bool -> -- should be fully applied
@@ -163,13 +182,23 @@ parameters {auto c : Ref Ctxt Defs}
              when (n `elem` prims) $
                  throw (GenericMsg fc "Can't deal with \{show n} in impossible clauses yet")
 
+             let nestMapping = expandNest nest n
+             let n = maybe n fst nestMapping
+
              gdefs <- lookupNameBy id n (gamma defs)
              mty' <- traverseOpt (evalClosure defs) mty
+
              [(n', i, gdef)] <- dropNoMatch mty' gdefs
                 | [] => if length gdefs == 0
                           then undefinedName fc n
                           else throw $ GenericMsg fc "\{show n} does not match expected type"
                 | ts => throw $ AmbiguousName fc (map fst ts)
+
+             let nestMapping = nestMapping <|> (getNameID n' (gamma defs) >>= expandNest nest . Resolved)
+                            -- ^ Local block put raw name in `NestedNames` while parameters put `Resolved`.
+                            --   So, we need to check both
+             let skip = maybe 0 snd nestMapping
+
              tynf <- nf defs Env.empty (type gdef)
              -- #899 we need to make sure that type & data constructors are marked
              -- as such so that the coverage checker actually uses the matches in
@@ -178,9 +207,9 @@ parameters {auto c : Ref Ctxt Defs}
              -- the coverage checker will considers that all the cases have been
              -- covered!
              let nameType = getDefNameType gdef
-             processArgs (isJust $ isCon nameType)
-                         (Ref fc nameType (Resolved i))
-                         tynf exps autos named
+             let isCon = isJust (isCon nameType)
+             (tm, ty) <- skipArgs skip (Ref fc nameType (Resolved i)) tynf
+             processArgs isCon tm ty exps autos named
 
     mkTerm : {auto q : Ref QVar Int} ->
              RawImp -> Maybe ClosedClosure ->
@@ -241,33 +270,7 @@ parameters {auto c : Ref Ctxt Defs}
   -- so that when we build the case tree for checking coverage, we take into
   -- account the impossible clauses
   export
-  getImpossibleTerm : {vars : _} ->
-                      Env Term vars -> NestedNames vars -> RawImp -> Core ClosedTerm
-  getImpossibleTerm env nest tm
+  getImpossibleTerm : RawImp -> Core ClosedTerm
+  getImpossibleTerm tm
       = do q <- newRef QVar (the Int 0)
-           mkTerm (applyEnv tm) Nothing
-    where
-      addEnv : {vars : _} ->
-               FC -> Env Term vars -> List RawImp
-      addEnv fc [] = []
-      addEnv fc (b :: env) =
-         if isLet b
-            then addEnv fc env
-            else Implicit fc False :: addEnv fc env
-
-      expandNest : RawImp -> RawImp
-      expandNest (IVar fc n)
-          = case lookup n (names nest) of
-                 Just (Just n', _, _) => IVar fc n'
-                 _ => IVar fc n
-      expandNest tm = tm
-
-      -- Need to apply the function to the surrounding environment, and update
-      -- the name to the proper one from the nested names map
-      applyEnv : RawImp -> RawImp
-      applyEnv (IApp fc fn arg) = IApp fc (applyEnv fn) arg
-      applyEnv (IWithApp fc fn arg) = IWithApp fc (applyEnv fn) arg
-      applyEnv (IAutoApp fc fn arg) = IAutoApp fc (applyEnv fn) arg
-      applyEnv (INamedApp fc fn n arg)
-          = INamedApp fc (applyEnv fn) n arg
-      applyEnv tm = apply (expandNest tm) (addEnv (getFC tm) env)
+           mkTerm tm Nothing
