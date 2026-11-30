@@ -172,7 +172,7 @@ checkLambda rig_in elabinfo nest env fc rigl info n argTy scope (Just expty_in)
          expty <- getTerm expty_in
          exptynf <- getTyNF env expty
          defs <- get Ctxt
-         case exptynf of
+         case cleanFunctionType exptynf of
               Bind bfc bn (Pi fc' c _ pty) psc =>
                  do u <- uniVar fc'
                     (tyv, tyt) <- check erased elabinfo nest env
@@ -205,7 +205,9 @@ checkLambda rig_in elabinfo nest env fc rigl info n argTy scope (Just expty_in)
                                   elaboratedPiType
                                   originalPiType)
                     let lamTerm = Bind fc n (Lam fc' rigb info' tyv) scopev
-                    let lamType = gnf env elaboratedPiType
+                    (lamTerm, lamType) <-
+                      checkExp rig elabinfo env fc lamTerm
+                              (gnf env elaboratedPiType) (Just expty_in)
                     let lambdaConstraints = constraints lambdaUnifyResult
                     -- check if elaborating the body solved the constraints we collected earlied
                     allCs <- constraints <$> get UST
@@ -216,6 +218,11 @@ checkLambda rig_in elabinfo nest env fc rigl info n argTy scope (Just expty_in)
                                ctm <- newConstant fc rig env lamTerm cty prunedConstraints
                                pure (ctm, lamType)
               _ => inferLambda rig elabinfo nest env fc rigl info n argTy scope (Just expty_in)
+  where
+    cleanFunctionType : Term vars -> Term vars
+    cleanFunctionType (TDelayed _ _ t) = cleanFunctionType t
+    cleanFunctionType (Erased _ (Dotted t)) = cleanFunctionType t
+    cleanFunctionType t = t
 
 weakenExp : {x, vars : _} ->
             Env Term (x :: vars) ->
