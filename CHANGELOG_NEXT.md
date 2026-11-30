@@ -111,6 +111,11 @@ should target this file (`CHANGELOG_NEXT`).
 * Improved checking of impossible clauses with omitted arguments.
 * Improved interactive case splitting by recognising uninhabited types.
 * Fixed interactive case splitting to reject invalid generated clauses (#1849).
+* Fixed `%auto_lazy` behavior (#3416).
+* Fixed unification of nested and dotted lazy types (#3923).
+* Fixed checking lambdas against delayed and dotted expected function types (#3418).
+* Fixed linearity checking for lazy values (#2910).
+* Corrected the reported error for non linear patterns.
 
 ### Building/Packaging changes
 
