@@ -997,7 +997,7 @@ processDef opts nest env fc n_in cs_in
 
     getClause : Either RawImp Clause -> Core (Maybe Clause)
     getClause (Left rawlhs)
-        = catch (do lhsp <- getImpossibleTerm env nest rawlhs
+        = catch (do lhsp <- getImpossibleTerm nest rawlhs
                     log "declare.def.impossible" 3 $ "Generated impossible LHS: " ++ show lhsp
                     pure $ Just $ MkClause Env.empty lhsp (Erased (getFC rawlhs) Impossible))
                 (\e => do log "declare.def" 5 $ "Error in getClause " ++ show e
