@@ -115,6 +115,11 @@ should target this file (`CHANGELOG_NEXT`).
   clauses inside local blocks (#2983).
 * Fixed implicit bindings in local definitions (#2521).
 * Fixed weighted edit distance for empty strings (name suggestions)
+* Fixed `%auto_lazy` behavior (#3416).
+* Fixed unification of nested and dotted lazy types (#3923).
+* Fixed checking lambdas against delayed and dotted expected function types (#3418).
+* Fixed linearity checking for lazy values (#2910).
+* Corrected the reported error for non linear patterns.
 
 ### Building/Packaging changes
 
