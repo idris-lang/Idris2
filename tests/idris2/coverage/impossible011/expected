@@ -1,21 +1,2 @@
 1/1: Building Ambiguous (Ambiguous.idr)
-Warning: Ambiguous:9:6--9:7:Ambiguous name [Main.S, Prelude.Types.S]
-
-Ambiguous:9:6--9:7
- 5 | S = Z
- 6 |
- 7 | foo : (b : Nat) -> Void -> Nat
- 8 | foo Z _ impossible
- 9 | foo (S n) _ impossible
-          ^
-
 1/1: Building AmbiguitySugar (AmbiguitySugar.idr)
-Warning: AmbiguitySugar:4:7--4:8:Builtin.MkPair does not match expected type
-
-AmbiguitySugar:4:7--4:8
- 1 | foo : Type -> Void -> ()
- 2 | foo () _ impossible
- 3 | foo (Int, Bool) _ impossible
- 4 | foo (a, b) _ impossible
-           ^
-
