@@ -23,10 +23,10 @@ on:
 jobs:
 
   initialise:
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout Project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # for pull_request so we can do HEAD^2
           fetch-depth: 2

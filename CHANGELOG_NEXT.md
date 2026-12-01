@@ -121,6 +121,7 @@ should target this file (`CHANGELOG_NEXT`).
 * A project's data directory can now be specified with the `datadir` entry in
   an `ipkg` file.
 * Fix building on Windows with MSYS.
+* Fix building on FreeBSD with arm64.
 
 ### Backend changes
 
