@@ -2,6 +2,7 @@ module TTImp.Impossible
 
 import Core.Env
 import Core.Metadata
+import Core.TT
 import Core.Value
 import Core.UnifyState
 
@@ -14,6 +15,9 @@ import TTImp.Elab.Check
 import Idris.REPL.Opts
 import Idris.Syntax
 import Idris.Resugar
+
+import Data.DPair
+import Libraries.Data.List.SizeOf
 
 %default covering
 
@@ -97,6 +101,25 @@ skipArgs env (S n) fn (NBind _ _ (Pi {}) sc)
          skipArgs env n (App fc fn e') !(sc defs (toClosure defaultOpts env e'))
 skipArgs _ (S n) fn ty
     = throw $ InternalError "Impossible happened: expected Pi-type, but got \{show ty}"
+
+collectPatternVars : {auto q : Ref QVar Int} ->
+                     Term (vars) ->
+                     Core $ Exists (\dropped => (SizeOf dropped, SubstEnv dropped vars, Term (dropped ++ vars)))
+collectPatternVars tm = go zero [] tm
+  where
+    go : SizeOf dropped -> SubstEnv dropped vars -> Term (dropped ++ vars) ->
+         Core $ Exists (\dropped => (SizeOf dropped, SubstEnv dropped vars, Term (dropped ++ vars)))
+    go sz sub tm@(Bind fc x b sc)
+        = if isPatternBinder b
+             then go (suc sz) (!(nextVar fc) :: sub) sc
+             else pure $ Evidence _ (sz, sub, tm)
+    go sz sub tm = pure $ Evidence _ (sz, sub, tm)
+
+removePatternVars : {auto q : Ref QVar Int} ->
+                    Term vars -> Core (Term vars)
+removePatternVars tm
+    = do Evidence _ (sz, sub, tm) <- collectPatternVars tm
+         pure $ substs sz sub tm
 
 parameters {auto c : Ref Ctxt Defs}
            {auto m : Ref MD Metadata}
@@ -233,9 +256,12 @@ parameters {auto c : Ref Ctxt Defs}
                         handleUnify
                           (do defs <- get Ctxt
                               ty <- evalClosure defs ty
-                              (tm', ty') <- elabTerm 0 (InLHS erased) [] nest env tm (Just $ glueBack defs env ty)
+                              (tm', ty') <- elabTerm 0
+                                                     (InLHS erased) [] nest env
+                                                     (IBindHere (getFC tm) PATTERN tm)
+                                                     (Just $ glueBack defs env ty)
                               log "declare.def.impossible" 10 "Elaborated \{show tm} using the expected type: \{show tm'}"
-                              pure $ Just tm')
+                              Just <$> removePatternVars tm')
                           (\err => do
                               log "declare.def.impossible" 10 "Could not elaborate \{show tm} using the expected type; falling back to approximation"
                               log "declare.def.impossible" 10 "Error: \{show err}"
