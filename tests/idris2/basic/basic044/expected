@@ -23,7 +23,6 @@ LOG unify.equal:10: Skipped unification (equal already): Type and Type
 LOG unify.equal:10: Skipped unification (equal already): Type and Type
 LOG unify.meta:5: Adding new meta ({P:cut:1}, (Term:1, Rig0))
 LOG unify.meta:5: Adding new meta ({P:vars:1}, (Term:2, Rig0))
-LOG unify.equal:10: Skipped unification (equal already): Type and Type
 LOG unify.meta:5: Adding new meta ({P:cut:2}, (Term:3, Rig0))
 LOG unify.meta:5: Adding new meta ({P:vars:2}, (Term:4, Rig0))
 LOG unify.equal:10: Skipped unification (equal already): Type and Type
