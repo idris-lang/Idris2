@@ -239,8 +239,8 @@ bindImplVars : FC -> BindMode ->
                Env Term vars ->
                List (Name, ImplBinding vars) ->
                Term vars -> Term vars -> (Term vars, Term vars)
-bindImplVars fc NONE gam env imps_in scope scty = (scope, scty)
-bindImplVars {vars} fc mode gam env imps_in scope scty
+bindImplVars _ NONE _ _ _ scope scty = (scope, scty)
+bindImplVars fc mode gam env imps_in scope scty
     = let imps = map (\ (x, bind) => (tidyName x, x, bind)) imps_in in
           getBinds imps None scope scty
   where
@@ -288,10 +288,9 @@ bindImplicits : {vars : _} ->
                 FC -> BindMode ->
                 Defs -> Env Term vars ->
                 List (Name, ImplBinding vars) ->
-                Term vars -> Term vars -> Core (Term vars, Term vars)
-bindImplicits fc NONE defs env hs tm ty = pure (tm, ty)
-bindImplicits {vars} fc mode defs env hs tm ty
-   = pure $ liftImps mode $ bindImplVars fc mode defs env hs tm ty
+                Term vars -> Term vars -> (Term vars, Term vars)
+bindImplicits fc mode defs env hs tm ty
+   = liftImps mode $ bindImplVars fc mode defs env hs tm ty
 
 export
 implicitBind : {auto c : Ref Ctxt Defs} ->
@@ -584,9 +583,9 @@ checkBindHere rig elabinfo nest env fc bindmode tm exp
          update EST $ updateEnv oldenv oldsub oldbif . { boundNames := [] }
          ty <- getTerm tmt
          defs <- get Ctxt
-         (bv, bt) <- bindImplicits fc bindmode
-                                   defs env argImps
-                                   !(normaliseHoles defs env tmv)
-                                   !(normaliseHoles defs env ty)
+         let (bv, bt) = bindImplicits fc bindmode
+                                      defs env argImps
+                                      !(normaliseHoles defs env tmv)
+                                      !(normaliseHoles defs env ty)
          traverse_ implicitBind (map fst argImps)
          checkExp rig elabinfo env fc bv (gnf env bt) exp
