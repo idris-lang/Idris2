@@ -127,9 +127,12 @@ fuzzySearch expr = do
   doFind ns (Erased fc i) = ns
   doFind ns (TType fc _) = AType :: ns
 
-  toFullNames' : NameOrConst -> Core NameOrConst
-  toFullNames' (AName x) = AName <$> toFullNames x
-  toFullNames' x = pure x
+  HasNames NameOrConst where
+    full gam (AName x) = AName <$> full gam x
+    full _ x = pure x
+
+    resolved gam (AName x) = AName <$> resolved gam x
+    resolved _ x = pure x
 
   fuzzyMatch : (neg : List NameOrConst)
             -> (pos : List NameOrConst)
@@ -137,13 +140,13 @@ fuzzySearch expr = do
             -> Core Bool
   fuzzyMatch neg pos (Bind _ _ b sc) = do
     let refsB = doFind [] (binderType b)
-    refsB <- traverse toFullNames' refsB
+    refsB <- toFullNames refsB
     let neg' = diffBy isApproximationOf' neg refsB
     fuzzyMatch neg' pos sc
   fuzzyMatch (_ :: _) pos tm = pure False
   fuzzyMatch [] pos tm = do
     let refsB = doFind [] tm
-    refsB <- traverse toFullNames' refsB
+    refsB <- toFullNames refsB
     pure (isNil $ diffBy isApproximationOf' pos refsB)
 
   predicate :  (neg : List NameOrConst)

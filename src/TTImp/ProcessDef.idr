@@ -1012,7 +1012,7 @@ processDef opts nest env fc n_in cs_in
         = do covcs' <- traverse getClause cs -- Make stand in LHS for impossible clauses
              log "declare.def" 5 $ unlines
                $ "Using clauses :"
-               :: map (("  " ++) . show) !(traverse toFullNames covcs')
+               :: map (("  " ++) . show) !(toFullNames covcs')
              let covcs = mapMaybe id covcs'
              (_ ** (ctree, _)) <-
                  getPMDef fc (CompileTime mult) (Resolved n) ty covcs
@@ -1022,7 +1022,7 @@ processDef opts nest env fc n_in cs_in
                                     pure []
                             else getMissing fc (Resolved n) ty ctree
              logC "declare.def" 3 $
-                     do mc <- traverse toFullNames missCase
+                     do mc <- toFullNames missCase
                         pure ("Initially missing in " ++
                                  show !(getFullName (Resolved n)) ++ ":\n" ++
                                 showSep "\n" (map show mc))
