@@ -1,11 +1,6 @@
 
 import Data.Vect
 
--- fromInteger on LHS
-head : (n : Nat) -> {auto 0 prf : IsSucc n} -> Vect n a -> a
-head 0 _ impossible
-head (S k) (x :: xs) = x
-
 data Foo = Z | S Foo
 
 -- No matching constuctor of a known type
