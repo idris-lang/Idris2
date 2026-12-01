@@ -9,16 +9,6 @@ Main:8:9--8:10
  8 | head' Z Z _ impossible
              ^
 
-Warning: Main:13:11--13:12:Ambiguous name [Main.Z, Prelude.Types.Z]
-
-Main:13:11--13:12
- 09 | head' (S k) _ (x :: xs) = x
- 10 |
- 11 | -- Ambiguous constructor of unknown type
- 12 | head'' : (n : Nat) -> {auto 0 prf : IsSucc n} -> (Foo,Foo) -> Vect n a -> a
- 13 | head'' Z (Z,_) _ impossible
-                ^
-
 1/1: Building Issue3733 (Issue3733.idr)
 Warning: Issue3733:4:6--4:11:Cannot match on a partially applied constructor: (Main.MkX {imp:1})
 
