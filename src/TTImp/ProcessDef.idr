@@ -181,12 +181,6 @@ setLinear vs tm@(Bind fc x b sc)
          then let b' = maybe b (setMultiplicity b) (lookup x vs)
                in Bind fc x b' (setLinear vs sc)
          else tm
-  where
-    isPatternBinder : Binder a -> Bool
-    isPatternBinder (PVar {}) = True
-    isPatternBinder (PVTy {}) = True
-    isPatternBinder (PLet {}) = True
-    isPatternBinder _ = False
 setLinear vs tm = tm
 
 -- Combining multiplicities on LHS:

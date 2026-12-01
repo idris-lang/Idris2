@@ -53,7 +53,10 @@ mapNestedName nest n = case lookup n (names nest) of
 -- do notation, etc, should elaborate via this, perhaps in some local
 -- context).
 public export
-data BindMode = PI RigCount | PATTERN | COVERAGE | NONE
+data BindMode = PI RigCount
+              | PATTERN
+              | COVERAGE
+              | NONE
 
 %name BindMode bm
 

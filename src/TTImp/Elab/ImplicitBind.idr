@@ -581,6 +581,7 @@ checkBindHere rig elabinfo nest env fc bindmode tm exp
                               bindmode env dontbind
          clearToBind dontbind
          update EST $ updateEnv oldenv oldsub oldbif . { boundNames := [] }
+         (tmv, tmt) <- checkExp rig elabinfo env fc tmv tmt exp
          ty <- getTerm tmt
          defs <- get Ctxt
          let (bv, bt) = bindImplicits fc bindmode
@@ -588,4 +589,4 @@ checkBindHere rig elabinfo nest env fc bindmode tm exp
                                       !(normaliseHoles defs env tmv)
                                       !(normaliseHoles defs env ty)
          traverse_ implicitBind (map fst argImps)
-         checkExp rig elabinfo env fc bv (gnf env bt) exp
+         pure (bv, gnf env bt)
