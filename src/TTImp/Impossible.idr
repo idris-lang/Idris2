@@ -1,12 +1,17 @@
 module TTImp.Impossible
 
 import Core.Env
+import Core.Metadata
 import Core.Value
+import Core.UnifyState
 
 import TTImp.TTImp
 import TTImp.TTImp.Functor
+import TTImp.Elab
 import TTImp.Elab.App
+import TTImp.Elab.Check
 
+import Idris.REPL.Opts
 import Idris.Syntax
 import Idris.Resugar
 
@@ -21,13 +26,14 @@ import Idris.Resugar
 -- they involve resolving interfaces - they'll just become unmatchable patterns.
 
 match : {auto c : Ref Ctxt Defs} ->
-        ClosedNF -> (Name, Int, ClosedTerm) -> Core Bool
-match nty (n, i, rty)
+        {vars : _} ->
+        Env Term vars -> NF vars -> (Name, Int, Term vars) -> Core Bool
+match env nty (n, i, rty)
     = do defs <- get Ctxt
-         rtynf <- nf defs Env.empty rty
+         rtynf <- nf defs env rty
          sameRet nty rtynf
   where
-    sameRet : ClosedNF -> ClosedNF -> Core Bool
+    sameRet : NF vars -> NF vars -> Core Bool
     sameRet _ (NApp {}) = pure True
     sameRet _ (NErased {}) = pure True
     sameRet (NApp {}) _ = pure True
@@ -37,27 +43,29 @@ match nty (n, i, rty)
     sameRet (NType {}) (NType {}) = pure True
     sameRet nf (NBind fc _ (Pi {}) sc)
         = do defs <- get Ctxt
-             sc' <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+             sc' <- sc defs (toClosure defaultOpts env (Erased fc Placeholder))
              sameRet nf sc'
     sameRet _ _ = pure False
 
 dropNoMatch : {auto c : Ref Ctxt Defs} ->
-              Maybe ClosedNF -> List (Name, Int, GlobalDef) ->
+              {vars : _} ->
+              Env Term vars -> Maybe (NF vars) -> List (Name, Int, GlobalDef) ->
               Core (List (Name, Int, GlobalDef))
-dropNoMatch Nothing ts = pure ts
-dropNoMatch (Just nty) ts
+dropNoMatch _ Nothing ts = pure ts
+dropNoMatch env (Just nty) ts
     = -- if the return type of a thing in ts doesn't match nty, drop it
-      filterM (match nty . map (map type)) ts
+      filterM (match env nty . map (map $ embed . type)) ts
 
 nextVar : {auto q : Ref QVar Int} ->
-          FC -> Core ClosedTerm
+          FC -> Core (Term vars)
 nextVar fc
     = do i <- get QVar
          put QVar (i + 1)
          pure (Ref fc Bound (MN "imp" i))
 
 badClause : {auto c : Ref Ctxt Defs} ->
-            ClosedTerm ->
+            {vars : _} ->
+            Term vars ->
             List (WithFC RawImp) ->
             List (WithFC RawImp) ->
             List (Name, WithFC RawImp) ->
@@ -78,33 +86,40 @@ expandNest nest n
 
 skipArgs : {auto c : Ref Ctxt Defs} ->
            {auto q : Ref QVar Int} ->
-           Nat -> ClosedTerm -> ClosedNF -> Core (ClosedTerm, ClosedNF)
-skipArgs Z fn ty = pure (fn, ty)
-skipArgs (S n) fn (NBind _ _ (Pi {}) sc)
+           {vars : _} ->
+           Env Term vars ->
+           Nat -> Term vars -> NF vars -> Core (Term vars, NF vars)
+skipArgs _ Z fn ty = pure (fn, ty)
+skipArgs env (S n) fn (NBind _ _ (Pi {}) sc)
     = do let fc = getLoc fn
          e' <- nextVar fc
          defs <- get Ctxt
-         skipArgs n (App fc fn e') !(sc defs (toClosure defaultOpts Env.empty e'))
-skipArgs (S n) fn ty
+         skipArgs env n (App fc fn e') !(sc defs (toClosure defaultOpts env e'))
+skipArgs _ (S n) fn ty
     = throw $ InternalError "Impossible happened: expected Pi-type, but got \{show ty}"
 
 parameters {auto c : Ref Ctxt Defs}
+           {auto m : Ref MD Metadata}
+           {auto u : Ref UST UState}
            {auto s : Ref Syn SyntaxInfo}
+           {auto o : Ref ROpts REPLOpts}
+           {vars : Scope}
+           (env : Env Term vars)
            (nest : NestedNames vars)
   mutual
     processArgs : {auto q : Ref QVar Int} ->
                   Bool -> -- should be fully applied
-                  ClosedTerm -> ClosedNF ->
+                  Term vars -> NF vars ->
                   (expargs : List (WithFC RawImp)) ->
                   (autoargs : List (WithFC RawImp)) ->
                   (namedargs : List (Name, WithFC RawImp)) ->
-                  Core ClosedTerm
+                  Core (Term vars)
     -- unnamed takes priority
     processArgs con fn (NBind _ x (Pi _ _ Explicit ty) sc) (e :: exps) autos named
        = do e' <- mkTerm e.val (Just ty)
             defs <- get Ctxt
             processArgs con (App e.fc fn e')
-                        !(sc defs (toClosure defaultOpts Env.empty e'))
+                        !(sc defs (toClosure defaultOpts env e'))
                         exps autos named
     processArgs con fn (NBind _ x (Pi _ _ Explicit ty) sc) [] autos named
        = do defs <- get Ctxt
@@ -112,14 +127,14 @@ parameters {auto c : Ref Ctxt Defs}
               Just ((_, e), named') =>
                  do e' <- mkTerm e.val (Just ty)
                     processArgs con (App e.fc fn e')
-                                !(sc defs (toClosure defaultOpts Env.empty e'))
+                                !(sc defs (toClosure defaultOpts env e'))
                                 [] autos named'
               Nothing =>
                 case findBindAllExpPattern named of
                   Just e => -- Found a bind-all pattern: {}
                     do e' <- mkTerm e.val (Just ty)
                        processArgs con (App e.fc fn e')
-                                   !(sc defs (toClosure defaultOpts Env.empty e'))
+                                   !(sc defs (toClosure defaultOpts env e'))
                                    [] autos named
                   Nothing => -- Expected an explicit argument, but only implicits left
                          do let False = con
@@ -135,12 +150,12 @@ parameters {auto c : Ref Ctxt Defs}
               Nothing => do let fc = getLoc fn
                             e' <- nextVar fc
                             processArgs con (App fc fn e')
-                                        !(sc defs (toClosure defaultOpts Env.empty e'))
+                                        !(sc defs (toClosure defaultOpts env e'))
                                         exps autos named
               Just ((_, e), named') =>
                  do e' <- mkTerm e.val (Just ty)
                     processArgs con (App e.fc fn e')
-                                !(sc defs (toClosure defaultOpts Env.empty e'))
+                                !(sc defs (toClosure defaultOpts env e'))
                                 exps autos named'
     processArgs con fn (NBind _ x (Pi _ _ AutoImplicit ty) sc) exps autos named
        = do defs <- get Ctxt
@@ -148,7 +163,7 @@ parameters {auto c : Ref Ctxt Defs}
                  (e :: autos') => -- unnamed takes priority
                      do e' <- mkTerm e.val (Just ty)
                         processArgs con (App e.fc fn e')
-                                    !(sc defs (toClosure defaultOpts Env.empty e'))
+                                    !(sc defs (toClosure defaultOpts env e'))
                                     exps autos' named
                  [] =>
                     case findNamed x named of
@@ -156,12 +171,12 @@ parameters {auto c : Ref Ctxt Defs}
                           do let fc = getLoc fn
                              e' <- nextVar fc
                              processArgs con (App fc fn e')
-                                         !(sc defs (toClosure defaultOpts Env.empty e'))
+                                         !(sc defs (toClosure defaultOpts env e'))
                                          exps [] named
                        Just ((_, e), named') =>
                           do e' <- mkTerm e.val (Just ty)
                              processArgs con (App e.fc fn e')
-                                         !(sc defs (toClosure defaultOpts Env.empty e'))
+                                         !(sc defs (toClosure defaultOpts env e'))
                                          exps [] named'
     processArgs _ fn _ (x :: _) autos named
        = throw $ GenericMsg x.fc "Too many arguments"
@@ -171,16 +186,13 @@ parameters {auto c : Ref Ctxt Defs}
             else badClause fn exps autos named
 
     buildApp : {auto q : Ref QVar Int} ->
-               FC -> Name -> Maybe ClosedClosure ->
+               FC -> Name -> Maybe (Closure vars) ->
                (expargs : List (WithFC RawImp)) ->
                (autoargs : List (WithFC RawImp)) ->
                (namedargs : List (Name, WithFC RawImp)) ->
-               Core ClosedTerm
+               Core (Term vars)
     buildApp fc n mty exps autos named
         = do defs <- get Ctxt
-             prims <- getPrimitiveNames
-             when (n `elem` prims) $
-                 throw (GenericMsg fc "Can't deal with \{show n} in impossible clauses yet")
 
              let nestMapping = expandNest nest n
              let n = maybe n fst nestMapping
@@ -188,7 +200,7 @@ parameters {auto c : Ref Ctxt Defs}
              gdefs <- lookupNameBy id n (gamma defs)
              mty' <- traverseOpt (evalClosure defs) mty
 
-             [(n', i, gdef)] <- dropNoMatch mty' gdefs
+             [(n', i, gdef)] <- dropNoMatch env mty' gdefs
                 | [] => if length gdefs == 0
                           then undefinedName fc n
                           else throw $ GenericMsg fc "\{show n} does not match expected type"
@@ -199,7 +211,7 @@ parameters {auto c : Ref Ctxt Defs}
                             --   So, we need to check both
              let skip = maybe 0 snd nestMapping
 
-             tynf <- nf defs Env.empty (type gdef)
+             tynf <- nf defs env $ embed $ type gdef
              -- #899 we need to make sure that type & data constructors are marked
              -- as such so that the coverage checker actually uses the matches in
              -- `impossible` branches to generate parts of the case tree.
@@ -208,19 +220,33 @@ parameters {auto c : Ref Ctxt Defs}
              -- covered!
              let nameType = getDefNameType gdef
              let isCon = isJust (isCon nameType)
-             (tm, ty) <- skipArgs skip (Ref fc nameType (Resolved i)) tynf
+             (tm, ty) <- skipArgs env skip (Ref fc nameType (Resolved i)) tynf
              processArgs isCon tm ty exps autos named
 
     mkTerm : {auto q : Ref QVar Int} ->
-             RawImp -> Maybe ClosedClosure ->
-             Core ClosedTerm
-    mkTerm tm mty = go tm [] [] []
+             RawImp -> Maybe (Closure vars) ->
+             Core (Term vars)
+    mkTerm tm mty
+        = do res <- case mty of
+                      Nothing => pure Nothing
+                      Just ty =>
+                        handleUnify
+                          (do defs <- get Ctxt
+                              ty <- evalClosure defs ty
+                              (tm', ty') <- elabTerm 0 (InLHS erased) [] nest env tm (Just $ glueBack defs env ty)
+                              log "declare.def.impossible" 10 "Elaborated \{show tm} using the expected type: \{show tm'}"
+                              pure $ Just tm')
+                          (\err => do
+                              log "declare.def.impossible" 10 "Could not elaborate \{show tm} using the expected type; falling back to approximation"
+                              log "declare.def.impossible" 10 "Error: \{show err}"
+                              pure Nothing)
+             maybe (go tm [] [] []) Core.pure res
       where
         go : RawImp ->
             (expargs : List (WithFC RawImp)) ->
             (autoargs : List (WithFC RawImp)) ->
             (namedargs : List (Name, WithFC RawImp)) ->
-            Core ClosedTerm
+            Core (Term vars)
         go (IVar fc n) exps autos named
           = buildApp fc n mty exps autos named
         go (IAs fc fc' u n pat) exps autos named
@@ -270,7 +296,7 @@ parameters {auto c : Ref Ctxt Defs}
   -- so that when we build the case tree for checking coverage, we take into
   -- account the impossible clauses
   export
-  getImpossibleTerm : RawImp -> Core ClosedTerm
+  getImpossibleTerm : RawImp -> Core (Term vars)
   getImpossibleTerm tm
       = do q <- newRef QVar (the Int 0)
            mkTerm tm Nothing
