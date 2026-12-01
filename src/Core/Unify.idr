@@ -848,7 +848,7 @@ mutual
                        qargs <- traverse (quote empty env) args'
                        qtm <- quote empty env tmnf
                        pure $ "Unifying: " ++ show mname ++ " " ++ show qargs ++
-                              " with " ++ show qtm) -- first attempt, try 'empty', only try 'defs' when on 'retry'?
+                              " with " ++ show !(toFullNames qtm)) -- first attempt, try 'empty', only try 'defs' when on 'retry'?
            case !(patternEnv env args) of
                 Nothing =>
                   do Just hdef <- lookupCtxtExact (Resolved mref) (gamma defs)
@@ -1175,7 +1175,7 @@ mutual
                    let ys = map snd ys
 
                    logC "unify" 20 $
-                     pure $ "Constructor " ++ show x
+                     pure $ "Constructor \{show !(toFullNames x)} (\{show x})"
                    logC "unify" 20 $ map (const "") $ traverse_ (dumpArg env) xs
                    logC "unify" 20 $ map (const "") $ traverse_ (dumpArg env) ys
                    unifyArgs mode loc env xs ys

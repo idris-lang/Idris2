@@ -653,7 +653,7 @@ dumpHole s n hole
                        "!" ++ show !(getFullName (Resolved hole)) ++ " : "
                            ++ show !(toFullNames !(normaliseHoles defs Env.empty ty))
                        ++ "\n\t  = "
-                           ++ show !(normaliseHoles defs Env.empty tm)
+                           ++ show !(toFullNames !(normaliseHoles defs Env.empty tm))
                            ++ "\n\twhen"
                      traverse_ dumpConstraint constraints
              (Hole _ p, ty) =>

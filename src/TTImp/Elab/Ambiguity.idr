@@ -39,9 +39,9 @@ expandAmbigName mode nest env orig args (IVar fc x) exp
           Nothing => do
              defs <- get Ctxt
              case defined x env of
-                  Just _ =>
+                  Just (MkIsDefined {idx} _ _) =>
                     if isNil args || notLHS mode
-                       then do log "elab.ambiguous" 20 $ "Defined in env " ++ show x
+                       then do log "elab.ambiguous" 20 $ "Defined in env \{show x}[\{show idx}]"
                                pure $ orig
                        else pure $ IMustUnify fc VarApplied orig
                   Nothing =>
