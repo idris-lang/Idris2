@@ -111,6 +111,10 @@ should target this file (`CHANGELOG_NEXT`).
 * Improved checking of impossible clauses with omitted arguments.
 * Improved interactive case splitting by recognising uninhabited types.
 * Fixed interactive case splitting to reject invalid generated clauses (#1849).
+* Fixed impossible-clause elaboration in nested functions, including `where`,
+  `let`, and `parameters` blocks.
+* Improved elaboration of impossible clauses by using unification
+  (#1455, #2325, #2916, #3644).
 
 ### Building/Packaging changes
 
