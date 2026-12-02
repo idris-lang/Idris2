@@ -115,11 +115,17 @@ collectPatternVars tm = go zero [] tm
              else pure $ Evidence _ (sz, sub, tm)
     go sz sub tm = pure $ Evidence _ (sz, sub, tm)
 
-removePatternVars : {auto q : Ref QVar Int} ->
-                    Term vars -> Core (Term vars)
-removePatternVars tm
+removePatternVars' : {auto q : Ref QVar Int} ->
+                     Term vars -> Core (Term vars)
+removePatternVars' tm
     = do Evidence _ (sz, sub, tm) <- collectPatternVars tm
          pure $ substs sz sub tm
+
+export
+removePatternVars : Term vars -> Core (Term vars)
+removePatternVars tm
+    = do q <- newRef QVar (the Int 0)
+         removePatternVars' tm
 
 parameters {auto c : Ref Ctxt Defs}
            {auto m : Ref MD Metadata}
@@ -261,7 +267,7 @@ parameters {auto c : Ref Ctxt Defs}
                                                      (IBindHere (getFC tm) PATTERN tm)
                                                      (Just $ glueBack defs env ty)
                               log "declare.def.impossible" 10 "Elaborated \{show tm} using the expected type: \{show tm'}"
-                              Just <$> removePatternVars tm')
+                              Just <$> removePatternVars' tm')
                           (\err => do
                               log "declare.def.impossible" 10 "Could not elaborate \{show tm} using the expected type; falling back to approximation"
                               log "declare.def.impossible" 10 $ "Error: \{show err}"

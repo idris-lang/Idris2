@@ -327,6 +327,16 @@ applyEnv env withname
                   \fc, nt => applyTo fc
                          (Ref fc nt (Resolved n')) env))
 
+public export
+data CheckClauseResult : Scoped where
+  PatternClause : Clause -> CheckClauseResult vars
+  FailedImpossible : RawImp -> CheckClauseResult vars
+  CheckedImpossible : Term vars -> CheckClauseResult vars
+
+patternClause : CheckClauseResult vars -> Maybe Clause
+patternClause (PatternClause c) = Just c
+patternClause _ = Nothing
+
 -- Check a pattern clause, returning the component of the 'Case' expression it
 -- represents, or Nothing if it's an impossible clause
 export
@@ -339,7 +349,7 @@ checkClause : {vars : _} ->
               (mult : RigCount) -> (vis : Visibility) ->
               (totreq : TotalReq) -> (hashit : Bool) ->
               Int -> List ElabOpt -> NestedNames vars -> Env Term vars ->
-              ImpClause -> Core (Either RawImp Clause)
+              ImpClause -> Core (CheckClauseResult vars)
 checkClause mult vis totreq hashit n opts nest env (ImpossibleClause fc lhs)
     = do lhs_raw <- lhsInCurrentNS nest lhs
          handleUnify
@@ -355,18 +365,18 @@ checkClause mult vis totreq hashit n opts nest env (ImpossibleClause fc lhs)
                logEnv "declare.def.clause.impossible" 5 "In env" env
                (lhstm, lhstyg) <-
                            elabTerm n (InLHS mult) opts nest env
-                                      (IBindHere fc COVERAGE lhs) Nothing
+                                      (IBindHere fc PATTERN lhs) Nothing
                defs <- get Ctxt
                lhs <- normaliseHoles defs env lhstm
                if !(hasEmptyPat defs env lhs)
-                  then pure (Left lhs_raw)
+                  then CheckedImpossible <$> removePatternVars lhs
                   else throw (ValidCase fc env (Left lhs)))
            (\err =>
               case err of
                    ValidCase {} => throw err
                    _ => do defs <- get Ctxt
                            if !(impossibleErrOK defs err)
-                              then pure (Left lhs_raw)
+                              then pure (FailedImpossible lhs_raw)
                               else throw (ValidCase fc env (Right err)))
 checkClause {vars} mult vis totreq hashit n opts nest env (PatClause fc lhs_in rhs)
     = do (_, (vars'  ** (sub', env', nest', lhstm', lhsty'))) <-
@@ -393,7 +403,7 @@ checkClause {vars} mult vis totreq hashit n opts nest env (PatClause fc lhs_in r
                  addLHS (getFC lhs_in) (length env) env' lhstm'
               _ => pure ()
 
-         pure (Right (MkClause env' lhstm' rhstm))
+         pure (PatternClause (MkClause env' lhstm' rhstm))
 -- TODO: (to decide) With is complicated. Move this into its own module?
 checkClause {vars} mult vis totreq hashit n opts nest env
     (WithClause ifc lhs_in rig wval_raw mprf flags cs)
@@ -498,7 +508,7 @@ checkClause {vars} mult vis totreq hashit n opts nest env
          let wdef = IDef ifc wname cs'
          processDecl [] nest'' env wdef
 
-         pure (Right (MkClause env' lhspat rhs))
+         pure (PatternClause (MkClause env' lhspat rhs))
   where
     vfc : FC
     vfc = virtualiseFC ifc
@@ -869,11 +879,12 @@ processDef opts nest env fc n_in cs_in
                traverse (checkClause mult (collapseDefault $ visibility gdef) treq
                                      hashit nidx opts nest env) cs_in
 
-         let pats = map toPats (rights cs)
+         let validClauses = mapMaybe patternClause cs
+         let pats = map toPats validClauses
 
          (cargs ** (tree_ct, unreachable)) <-
              logTime 3 ("Building compile time case tree for " ++ show n) $
-                getPMDef fc (CompileTime mult) n ty (rights cs)
+                getPMDef fc (CompileTime mult) n ty validClauses
 
          traverse_ warnUnreachable unreachable
 
@@ -989,18 +1000,20 @@ processDef opts nest env fc n_in cs_in
             = closeEnv defs !(sc defs (toClosure defaultOpts Env.empty (Ref fc Bound x)))
         closeEnv defs nf = quote defs Env.empty nf
 
-    getClause : Either RawImp Clause -> Core (Maybe Clause)
-    getClause (Left rawlhs)
+    getClause : CheckClauseResult vars -> Core (Maybe Clause)
+    getClause (PatternClause c) = pure (Just c)
+    getClause (CheckedImpossible lhs)
+        = pure $ Just $ MkClause env lhs (Erased (getLoc lhs) Impossible)
+    getClause (FailedImpossible rawlhs)
         = catch (do lhsp <- getImpossibleTerm env nest rawlhs
                     log "declare.def.impossible" 3 $ "Generated impossible LHS: " ++ show lhsp
                     pure $ Just $ MkClause env lhsp (Erased (getFC rawlhs) Impossible))
                 (\e => do log "declare.def" 5 $ "Error in getClause " ++ show e
                           recordWarning $ GenericWarn (fromMaybe (getFC rawlhs) $ getErrorLoc e) (show e)
                           pure Nothing)
-    getClause (Right c) = pure (Just c)
 
     checkCoverage : Int -> ClosedTerm -> RigCount ->
-                    List (Either RawImp Clause) ->
+                    List (CheckClauseResult vars) ->
                     Core Covering
     checkCoverage n ty mult cs
         = do covcs' <- traverse getClause cs -- Make stand in LHS for impossible clauses
