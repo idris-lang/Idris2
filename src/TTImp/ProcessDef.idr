@@ -975,19 +975,13 @@ processDef opts nest env fc n_in cs_in
                    setUnboundImplicits True
                    (_, lhstm) <- bindNames False itm
                    setUnboundImplicits autoimp
-                   (lhstm, _) <- elabTerm n (InLHS mult) [] (MkNested []) Env.empty
-                                    (IBindHere fc COVERAGE lhstm) Nothing
+                   (lhs, _) <- elabTerm n (InLHS mult) [] (MkNested []) Env.empty
+                                        (IBindHere fc COVERAGE lhstm) Nothing
                    defs <- get Ctxt
-                   lhs <- normaliseHoles defs Env.empty lhstm
-                   if !(hasEmptyPat defs Env.empty lhs)
-                      then do log "declare.def.impossible" 5 "Some empty pat"
-                              put Ctxt ctxt
-                              pure Nothing
-                      else do log "declare.def.impossible" 5 "No empty pat"
-                              empty <- clearDefs ctxt
-                              rtm <- closeEnv empty !(nf empty Env.empty lhs)
-                              put Ctxt ctxt
-                              pure (Just rtm))
+                   empty <- clearDefs ctxt
+                   rtm <- closeEnv empty !(nf empty Env.empty lhs)
+                   put Ctxt ctxt
+                   pure (Just rtm))
                (\err => do defs <- get Ctxt
                            if !(impossibleErrOK defs err)
                               then do
