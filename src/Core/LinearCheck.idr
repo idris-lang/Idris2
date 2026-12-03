@@ -395,13 +395,12 @@ parameters {auto c : Ref Ctxt Defs}
                              Just def => case definition def of
                                               Function {} => True
                                               _ => False
-                us <- logDepth $ traverse (\ (c, arg) => logDepth $ lcheck (rigMult rig c) env arg) args
                 let newHoleApp : HoleApp vars
                     = MkHoleApp i (map (Just . snd) args)
                 if defined
-                   then pure (concat fc us)
-                   else pure ({ used := [<],
-                                holeApps $= (newHoleApp ::) } (concat fc us))
+                   then do us <- logDepth $ traverse (\ (c, arg) => logDepth $ lcheck (rigMult rig c) env arg) args
+                           pure (concat fc us)
+                   else pure (HUsage fc [<] [] [newHoleApp])
   lcheck rig_in env (Bind fc nm b sc)
       = do ub <- lcheckBinder rig env b
 
