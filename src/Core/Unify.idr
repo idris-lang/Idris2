@@ -1148,6 +1148,10 @@ mutual
       = if idx == idy
            then unifySpine mode fc env spx spy
            else postpone fc mode "Postponing local app" env x y
+  unifyNotMetavar mode fc env x@(VLocal {})
+                              y@(VLocal {})
+      = do log "unify.application" 10 $ "Both local apps, unifyIfEq"
+           unifyIfEq True fc mode env (asGlued x) (asGlued y)
   unifyNotMetavar mode fc env x@(VDCon fcx nx tx ax spx) y@(VDCon fcy ny ty ay spy)
       = do logC "unify" 20 $ do
              x <- toFullNames nx
