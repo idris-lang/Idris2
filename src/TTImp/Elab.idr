@@ -50,6 +50,29 @@ getRigNeeded (InLHS r) = if isErased r then erased
                                      else linear
 getRigNeeded _ = linear
 
+-- Make sure the types of holes have the references to solved holes normalised
+-- away, since solved holes don't get written to TTC.
+export
+normaliseHoleTypes : {auto c : Ref Ctxt Defs} ->
+                     {auto u : Ref UST UState} ->
+                     Core ()
+normaliseHoleTypes
+    = do ust <- get UST
+         defs <- get Ctxt
+         traverse_ (normaliseH defs) (keys (holes ust))
+  where
+    updateType : Int -> GlobalDef -> Core ()
+    updateType i def
+        = do ty' <- normaliseHoles Env.empty (type def)
+             ignore $ addDef (Resolved i) ({ type := ty' } def)
+
+    normaliseH : Defs -> Int -> Core ()
+    normaliseH defs i
+        = whenJust !(lookupCtxtExact (Resolved i) (gamma defs)) $ \gdef =>
+            case definition gdef of
+              Hole {} => updateType i gdef
+              _ => pure ()
+
 export
 addHoleToSave : {auto c : Ref Ctxt Defs} ->
                 Name -> Core ()
@@ -152,6 +175,7 @@ elabTermSub {vars} defining mode opts nest env env' sub tm ty
                              -- need to check here.
                          else pure ()
                       pure chktm
+         normaliseHoleTypes
          -- Put the current hole state back to what it was (minus anything
          -- which has been solved in the meantime)
          when (not incase) $
