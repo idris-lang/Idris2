@@ -77,7 +77,7 @@ delayOnFailure fc rig env exp pred pri elab
                          logGlueNF "elab.delay" 5 ("Postponing elaborator " ++ show nm ++
                                       " at " ++ show fc ++
                                       " for") env expected
-                         log "elab.delay" 10 ("Due to error " ++ show err)
+                         logC "elab.delay" 10 $ do pure ("Due to error " ++ show !(toFullNames err))
                          defs <- get Ctxt
                          update UST { delayedElab $=
                                  ((pri, ci, localHints defs,
