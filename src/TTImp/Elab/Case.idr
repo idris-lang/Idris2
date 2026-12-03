@@ -223,6 +223,7 @@ caseBlock {vars} rigc elabinfo fc nest env opts scr scrtm scrty caseRig alts exp
          updateDef casen
             (\d => case d of
                         Function fi ct rt cs =>
+                          -- It is still a question should we keep functions with MissingCases always reduced as well?
                           Just (Function ({ alwaysReduce := True } fi) ct rt cs)
                         _ => Nothing)
 

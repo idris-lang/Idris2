@@ -821,10 +821,7 @@ mkRunTime fc (ct, n)
            -- finding any applications to specialise (partially evaluate)
            pats' <- traverse (toErased (location gdef) (getSpec (flags gdef))) pats
 
-           clauses <- case cov of
-                           MissingCases _ => do log "compile.casetree.missing" 5 $ "Adding uncovered error to \{show pats'}"
-                                                pure $ addErrorCase pats'
-                           _ => pure pats'
+           clauses <- addErrorCases pats'
 
            (tree_rt, _) <- getPMDef (location gdef) ct RunTime n ty clauses
            logC "compile.casetree" 5 $ do
@@ -838,8 +835,8 @@ mkRunTime fc (ct, n)
                        { definition := Function r tree_ct tree_rt (Just pats)
                        } gdef
   where
-    mkCrash : {vars : _} -> String -> Term vars
-    mkCrash msg
+    mkCrash : {vars : _} -> FC -> String -> Term vars
+    mkCrash fc msg
        = apply fc (Ref fc Func (UN $ Basic "prim__crash"))
                [(erased, Erased fc Placeholder),
                 (top, PrimVal fc (Str msg))]
@@ -848,16 +845,52 @@ mkRunTime fc (ct, n)
     matchAny (App fc f c a) = App fc (matchAny f) c (Erased fc Placeholder)
     matchAny tm = tm
 
-    makeErrorClause : {vars : _} -> Env Term vars -> Term vars -> Clause
-    makeErrorClause env lhs
-        = MkClause env (matchAny lhs)
-             (mkCrash ("Unhandled input for " ++ show n ++ " at " ++ show fc))
+    makeErrorMessage : {vars : _} -> FC -> Name -> FC -> Term vars
+    makeErrorMessage caseFC n definitionFC
+       = mkCrash caseFC "Unhandled input for \{show n} at \{show definitionFC}"
 
-    addErrorCase : List Clause -> List Clause
-    addErrorCase [] = []
-    addErrorCase [MkClause env lhs rhs]
-        = MkClause env lhs rhs :: makeErrorClause env lhs :: []
-    addErrorCase (x :: xs) = x :: addErrorCase xs
+    addErrorCaseLHS : List Clause -> List Clause
+    addErrorCaseLHS [] = []
+    addErrorCaseLHS [MkClause env lhs rhs]
+        = MkClause env lhs rhs :: (MkClause env (matchAny lhs) (makeErrorMessage fc n fc)) :: []
+    addErrorCaseLHS (x :: xs) = x :: addErrorCaseLHS xs
+
+    lookupMissingCaseDef : Name -> Core (Maybe GlobalDef)
+    lookupMissingCaseDef fn
+       = do defs <- get Ctxt
+            Just def <- lookupCtxtExact fn (gamma defs)
+                | Nothing => pure Nothing
+            pure $ case def.totality.isCovering of
+                    MissingCases _ => Just def
+                    _ => Nothing
+
+    -- Complete residual case blocks in a clause RHS. This is needed when eager
+    -- reduction inlines a partial case block before its runtime error clause exists.
+    addErrorCaseRHS : Clause -> Core Clause
+    addErrorCaseRHS (MkClause env lhs rhs)
+        = do rhs' <- mapTermM wrap rhs
+             pure (MkClause env lhs rhs')
+          where
+            -- Add a crash default to one residual node if its block misses cases
+            -- and it has no default; an existing "_ => rhs" must stay untouched.
+            wrap : {vars : _} -> Term vars -> Core (Term vars)
+            wrap tm@(Case fc (CaseBlock cn) rig sc scTy alts)
+                = do Just cdef <- lookupMissingCaseDef cn
+                        | Nothing => pure tm
+                     if any isDefault alts
+                        then pure tm
+                        else pure $ Case fc (CaseBlock cn) rig sc scTy
+                            (alts ++ [DefaultCase fc (makeErrorMessage fc cn (location cdef))])
+            wrap tm = pure tm
+
+    addErrorCases : List Clause -> Core (List Clause)
+    addErrorCases clauses
+        = do clauses' <- traverse addErrorCaseRHS clauses
+             Just _ <- lookupMissingCaseDef n
+                  | Nothing => pure clauses'
+             log "compile.casetree.missing" 5 $
+               "Adding uncovered error to \{show clauses'}"
+             pure $ addErrorCaseLHS clauses'
 
     getSpec : List DefFlag -> Maybe (List (Name, Nat))
     getSpec [] = Nothing
