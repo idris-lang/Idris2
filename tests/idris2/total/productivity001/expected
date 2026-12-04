@@ -1,15 +1,11 @@
 1/1: Building Issue3938 (Issue3938.idr)
-Error: While processing right hand side of repeat. When unifying:
-    Inf (LazyList a)
-and:
-    Lazy (LazyList ?a)
-Mismatch between: Inf (LazyList a) and Lazy (LazyList ?a).
+Error: repeat is not total, possibly not terminating due to recursive path Main.repeat
 
-Issue3938:10:17--10:31
- 06 | inf : a -> Inf a
- 07 | inf x = x
- 08 |
- 09 | repeat : a -> LazyList a
- 10 | repeat x = x :: inf (repeat x)
-                      ^^^^^^^^^^^^^^
+Issue3938:9:1--9:25
+ 5 | %tcinline
+ 6 | inf : a -> Inf a
+ 7 | inf x = x
+ 8 |
+ 9 | repeat : a -> LazyList a
+     ^^^^^^^^^^^^^^^^^^^^^^^^
 
