@@ -969,8 +969,9 @@ process (TypeSearch searchTerm)
          let curr = currentNS defs
          let ctxt = gamma defs
          rawTy <- desugar AnyExpr [] searchTerm
-         bound <- piBindNames replFC [] rawTy
-         (ty, _) <- elabTerm 0 InType [] (NestedNames.empty) Env.empty bound Nothing
+         bound <- bindTypeNames replFC [] [] rawTy
+         (ty, _) <- elabTerm 0 InType [] (NestedNames.empty) Env.empty
+                      (IBindHere replFC (PI erased) bound) Nothing
          ty' <- toResolvedNames ty
          filteredDefs <-
            do names   <- allNames ctxt
