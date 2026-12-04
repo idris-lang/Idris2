@@ -190,6 +190,7 @@ knownTopics = [
     ("unify.hole", Nothing),
     ("unify.instantiate", Nothing),
     ("unify.invertible", Nothing),
+    ("unify.lazy", Nothing),
     ("unify.meta", Nothing),
     ("unify.noeta", Nothing),
     ("unify.postpone", Nothing),

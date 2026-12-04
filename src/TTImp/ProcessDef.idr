@@ -167,6 +167,8 @@ findLinear top bound rig tm
                                     !(findLinArg rig sc' as)
                  else do sc' <- sc defs (toClosure defaultOpts Env.empty (Ref fc Bound x))
                          findLinArg rig sc' as
+      findLinArg rig ty@(NBind _ x (Pi _ c _ _) sc) (TDelay _ _ _ arg :: as)
+          = findLinArg rig ty (arg :: as)
       findLinArg rig (NBind fc x (Pi _ c _ _) sc) (a :: as)
           = do defs <- get Ctxt
                pure $ !(findLinear False bound (c |*| rig) a) ++
@@ -214,7 +216,7 @@ combineLinear loc ((n, count) :: cs)
     -- Those combine rules are obtuse enough that they are worth investigating
     combine : RigCount -> RigCount -> Core RigCount
     combine l r = if l |+| r == top && not (isErased $ l `glb` r) && (l `glb` r) /= top
-                     then throw (LinearUsed loc 2 n)
+                     then throw (NonLinearPattern loc n)
                      -- if everything is fine, return the linearity that has the
                      -- highest bound
                      else pure (l `lub` r)

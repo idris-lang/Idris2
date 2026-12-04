@@ -156,7 +156,7 @@ parameters {auto c : Ref Ctxt Defs} {vars : Scope}
                  | Nothing => undefinedName fc nm
                True <- needsDot rawName
                  | _ => pure tm
-               -- TODO: remove `the` after fix idris-lang/Idris2#3418
+               -- TODO: remove `the` after Idris 0.9.0 has been released
                let skip = maybe 0 (the (_ -> _) $ \(_, n, _) => length n) $
                                   lookup nm (names nest) <|> lookup rawName (names nest)
                                -- ^ Local block put raw name in `NestedNames`
