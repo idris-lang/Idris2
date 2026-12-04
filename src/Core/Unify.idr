@@ -1203,10 +1203,14 @@ mutual
            else convertError loc env
                      (NTCon xfc x ax xs)
                      (NTCon yfc y ay ys)
-  unifyNoEta mode loc env (NDelayed xfc _ x) (NDelayed yfc _ y)
-      = unify (lower mode) loc env x y
-  unifyNoEta mode loc env (NDelay xfc _ xty x) (NDelay yfc _ yty y)
-      = unifyArgs mode loc env [xty, x] [yty, y]
+  unifyNoEta mode loc env (NDelayed xfc r x) (NDelayed yfc r' y)
+      = if compatible r r'
+           then unify (lower mode) loc env x y
+           else convertError loc env (NDelayed xfc r x) (NDelayed yfc r' y)
+  unifyNoEta mode loc env (NDelay xfc r xty x) (NDelay yfc r' yty y)
+      = if compatible r r'
+           then unifyArgs mode loc env [xty, x] [yty, y]
+           else convertError loc env (NDelay xfc r xty x) (NDelay yfc r' yty y)
   unifyNoEta mode loc env (NForce xfc _ x axs) (NForce yfc _ y ays)
       = do cs <- unify (lower mode) loc env x y
            cs' <- unifyArgs mode loc env (map snd axs) (map snd ays)
@@ -1286,8 +1290,10 @@ mutual
                         unify (lower mode) loc env etax tmy
     unifyD _ _ mode loc env tmx tmy = unifyNoEta mode loc env tmx tmy
 
-    unifyWithLazyD _ _ mode loc env (NDelayed _ _ tmx) (NDelayed _ _ tmy)
-       = unify (lower mode) loc env tmx tmy
+    unifyWithLazyD _ _ mode loc env x@(NDelayed _ r tmx) y@(NDelayed _ r' tmy)
+       = if compatible r r'
+          then unify (lower mode) loc env tmx tmy
+          else convertError loc env x y
     unifyWithLazyD _ _ mode loc env (NErased _ (Dotted tmx)) tmy
       = unifyWithLazy mode loc env tmx tmy
     unifyWithLazyD _ _ mode loc env tmx (NErased _ (Dotted tmy))
