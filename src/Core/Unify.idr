@@ -10,6 +10,7 @@ import public Core.UnifyState
 import Core.Value
 
 import Data.Maybe
+import Data.SnocList
 
 import Libraries.Data.List.SizeOf
 
@@ -73,15 +74,18 @@ Show UnifyMode where
 -- explicit force or delay to the first argument to unification. This says
 -- which to add, if any. Can only added at the very top level.
 public export
-data AddLazy = NoLazy
-             | AddForce (List LazyReason)
-             | AddDelay (List LazyReason)
+record AddLazy where
+  constructor MkAddLazy
+  forces : List LazyReason
+  delays : List LazyReason
+
+empty : AddLazy
+empty = MkAddLazy [] []
 
 export
 Show AddLazy where
-  show NoLazy = "NoLazy"
-  show (AddForce r) = "AddForce " ++ show r
-  show (AddDelay r) = "AddDelay " ++ show r
+  show (MkAddLazy forces delays) =
+    "AddLazy { forces = \{show forces}, delays = \{show delays} }"
 
 public export
 record UnifyResult where
@@ -95,33 +99,27 @@ union : UnifyResult -> UnifyResult -> UnifyResult
 union u1 u2 = MkUnifyResult (union (constraints u1) (constraints u2))
                             (holesSolved u1 || holesSolved u2)
                             (namesSolved u1 ++ namesSolved u2)
-                            NoLazy -- only top level, so assume no annotation
+                            empty -- only top level, so assume no annotation
 
 unionAll : List UnifyResult -> UnifyResult
-unionAll [] = MkUnifyResult [] False [] NoLazy
+unionAll [] = MkUnifyResult [] False [] empty
 unionAll [c] = c
 unionAll (c :: cs) = union c (unionAll cs)
 
 constrain : Int -> UnifyResult
-constrain c = MkUnifyResult [c] False [] NoLazy
+constrain c = MkUnifyResult [c] False [] empty
 
 success : UnifyResult
-success = MkUnifyResult [] False [] NoLazy
+success = MkUnifyResult [] False [] empty
 
 solvedHole : Int -> UnifyResult
-solvedHole n = MkUnifyResult [] True [n] NoLazy
+solvedHole n = MkUnifyResult [] True [n] empty
 
-addDelay : LazyReason -> AddLazy -> Core AddLazy
-addDelay r NoLazy = pure (AddDelay [r])
-addDelay r (AddDelay rs) = pure (AddDelay (r :: rs))
-addDelay r (AddForce rs) -- We expect this never to happen
-    = throw $ InternalError "Trying to add delay after already adding force to the same term"
+addForce : LazyReason -> AddLazy -> AddLazy
+addForce f = { forces $= (f ::) }
 
-addForce : LazyReason -> AddLazy -> Core AddLazy
-addForce r NoLazy = pure (AddForce [r])
-addForce r (AddForce rs) = pure (AddForce (r :: rs))
-addForce r (AddDelay rs) -- We expect this never to happen
-    = throw $ InternalError "Trying to add force after already adding delay to the same term"
+addDelay : LazyReason -> AddLazy -> AddLazy
+addDelay d = { delays $= (d ::) }
 
 public export
 interface Unify tm where
@@ -1292,8 +1290,10 @@ mutual
 
     unifyWithLazyD _ _ mode loc env x@(NDelayed _ r tmx) y@(NDelayed _ r' tmy)
        = if compatible r r'
-          then unify (lower mode) loc env tmx tmy
-          else convertError loc env x y
+          then do vs <- unifyWithLazy (lower mode) loc env tmx tmy
+                  pure ({ addLazy $= addDelay r' . addForce r } vs)
+          else do vs <- unifyWithLazy (lower mode) loc env tmx y
+                  pure ({ addLazy $= addForce r } vs)
     unifyWithLazyD _ _ mode loc env (NErased _ (Dotted tmx)) tmy
       = unifyWithLazy mode loc env tmx tmy
     unifyWithLazyD _ _ mode loc env tmx (NErased _ (Dotted tmy))
@@ -1304,12 +1304,10 @@ mutual
             -- what the expected type turns out to be
             then postpone loc mode "Postponing in lazy" env x tmy
             else do vs <- unifyWithLazy (lower mode) loc env tmx tmy
-                    addLazy' <- addForce r (addLazy vs)
-                    pure ({ addLazy := addLazy' } vs)
+                    pure ({ addLazy $= addForce r } vs)
     unifyWithLazyD _ _ mode loc env tmx (NDelayed _ r tmy)
        = do vs <- unifyWithLazy (lower mode) loc env tmx tmy
-            addLazy' <- addDelay r (addLazy vs)
-            pure ({ addLazy := addLazy' } vs)
+            pure ({ addLazy $= addDelay r } vs)
     unifyWithLazyD _ _ mode loc env tmx tmy
        = unify mode loc env tmx tmy
 
@@ -1444,48 +1442,51 @@ wrapLazy : {auto c : Ref Ctxt Defs} ->
            FC -> Env Term vars ->
            AddLazy -> Term vars -> Glued vars ->
            Core (Term vars, Glued vars)
-wrapLazy _ _ NoLazy tm got = pure (tm, got)
-wrapLazy fc env (AddForce rs) tm got
+wrapLazy _ _ (MkAddLazy [] []) tm got = pure (tm, got)
+wrapLazy fc env vs@(MkAddLazy forces delays) tm got
     = do defs <- get Ctxt
          ty <- getTerm got
-         ty <- normaliseHoles defs env ty
-         log "unify.lazy" 5 $ "Add forces: " ++ show rs
+         log "unify.lazy" 5 $ "Lazy wrappers: " ++ show vs
+         let (forces, delays) = mapHom toList $ cancelSuffixes (cast forces) (cast delays)
+         log "unify.lazy" 5 $ "Forces: " ++ show forces ++ ", Delays: " ++ show delays
+         ty <- if null forces
+                  then pure ty
+                  else normaliseHoles defs env ty
          logTerm "unify.lazy" 5 "Got term" tm
          logTerm "unify.lazy" 5 "Got type" ty
-         (tm', ty') <- go rs tm ty
+         (tm', ty') <- uncurry (wrapDelays delays) <$> wrapFroces (cast forces) tm ty
          logTerm "unify.lazy" 5 "Wrapped term" tm'
          logTerm "unify.lazy" 5 "Wrapped type" ty'
          pure (tm', gnf env ty')
   where
-    go : List LazyReason -> Term vars -> Term vars -> Core (Term vars, Term vars)
-    go [] tm ty = pure (tm, ty)
-    go rs tm (Erased _ (Dotted ty)) = go rs tm ty
-    go (r :: rest) tm (TDelayed _ r' ty)
+    cancelSuffixes : SnocList LazyReason -> SnocList LazyReason ->
+                     (SnocList LazyReason, SnocList LazyReason)
+    cancelSuffixes (fs :< f) (ds :< d)
+        = if compatible f d
+             then cancelSuffixes fs ds
+             else (fs :< f, ds :< d)
+    cancelSuffixes fs ds = (fs, ds)
+
+    wrapFroces : List LazyReason -> Term vars -> Term vars -> Core (Term vars, Term vars)
+    wrapFroces [] tm ty = pure (tm, ty)
+    wrapFroces rs tm (Erased _ (Dotted ty)) = wrapFroces rs tm ty
+    wrapFroces (r :: rest) tm (TDelayed _ r' ty)
       = do when (r /= r') $ -- We expect this never to happen
              throw $ InternalError $ "Type mismatch in wrapLazy: expected delayed type with reason " ++ show r ++ ", got " ++ show r'
-           mapFst (TForce fc r) <$> go rest tm ty
-    go _ _ ty -- We expect this never to happen
+           mapFst (TForce fc r) <$> wrapFroces rest tm ty
+    wrapFroces _ _ ty -- We expect this never to happen
       = throw $ InternalError $ "Type mismatch in wrapLazy: expected delayed type, got " ++ show !(toFullNames ty)
-wrapLazy fc env (AddDelay rs) tm got
-    = do ty <- getTerm got
-         log "unify.lazy" 5 $ "Add delays: " ++ show rs
-         logTerm "unify.lazy" 5 "Got term" tm
-         logTerm "unify.lazy" 5 "Got type" ty
-         (tm', ty') <- go rs tm ty
-         logTerm "unify.lazy" 5 "Wrapped term" tm'
-         logTerm "unify.lazy" 5 "Wrapped type" ty'
-         pure (tm', gnf env ty')
-  where
-    go : List LazyReason -> Term vars -> Term vars -> Core (Term vars, Term vars)
-    go [] tm ty = pure (tm, ty)
-    go (r :: rest) tm ty
-      = do (tm', ty') <- go rest tm ty
-           pure (TDelay fc r ty' tm', TDelayed (getLoc ty) r ty')
+
+    wrapDelays : List LazyReason -> Term vars -> Term vars -> (Term vars, Term vars)
+    wrapDelays [] tm ty = (tm, ty)
+    wrapDelays (r :: rest) tm ty
+      = let (tm', ty') = wrapDelays rest tm ty
+         in (TDelay fc r ty' tm', TDelayed (getLoc ty) r ty')
 
 wrapLazyMeta : {auto c : Ref Ctxt Defs} ->
                FC -> Nat -> AddLazy -> ClosedTerm ->
                Core ClosedTerm
-wrapLazyMeta _ _ NoLazy tm = pure tm
+wrapLazyMeta _ _ (MkAddLazy [] []) tm = pure tm
 wrapLazyMeta fc envb vs tm = go envb Env.empty tm
   where
     go : {vars : _} -> Nat -> Env Term vars -> Term vars -> Core (Term vars)
