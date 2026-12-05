@@ -172,6 +172,12 @@ elabScript rig fc nest env script@(VDCon nfc nm t ar args) exp
         -- 3) apply k to the result of (2)
         -- 4) Run elabScript on the result stripping off Elab
         = do act <- elabScript rig fc nest env !(expandFull act) exp
+             -- Possible levels of reduction:
+             -- 1. easy: quoteHNF + expand
+             -- 2. medium: quoteNF + expand
+             -- 3. deepest: quoteNFall + expandFull
+             -- Fine tuned up to existing test cases:
+             act <- nf env !(quoteHNF env !(expand act))
              r <- apply fc k top (pure act)
              elabScript rig fc nest env !(expandFull r) exp
     elabCon defs "Fail" [<_, mbfc, msg]
