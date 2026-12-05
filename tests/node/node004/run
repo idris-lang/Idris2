@@ -1,5 +1,5 @@
 . ../../testutils.sh
 
-rm test.buf
+rm -f test.buf
 
 run Buffer.idr

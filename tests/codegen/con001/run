@@ -1,5 +1,5 @@
 . ../../testutils.sh
-rm Main.cases
+rm -f Main.cases
 
 idris2 --dumpcases Main.cases -o Main Main.idr
 
