@@ -1,0 +1,476 @@
+module TTImp.PartialEval
+
+import Core.Env
+import Core.Hash
+import Core.Metadata
+import Core.Evaluate
+import Core.Evaluate.Value
+import Core.Evaluate.Normalise
+import Core.Evaluate.Expand
+import Core.UnifyState
+
+import Idris.REPL.Opts
+import Idris.Syntax
+
+import TTImp.Elab.Check
+import TTImp.TTImp
+import TTImp.TTImp.Functor
+import TTImp.TTImp.Traversals
+import TTImp.Unelab
+
+import Protocol.Hex
+
+import Data.String
+import Data.Vect
+
+import Libraries.Data.NameMap
+import Libraries.Data.NatSet
+import Libraries.Data.WithDefault
+
+%default covering
+
+data ArgMode' tm = Static tm | Dynamic
+
+ArgMode : Type
+ArgMode = ArgMode' ClosedTerm
+
+traverseArgMode : (a -> Core b) -> ArgMode' a -> Core (ArgMode' b)
+traverseArgMode f (Static t) = Static <$> f t
+traverseArgMode f Dynamic = pure Dynamic
+
+covering
+Show (ArgMode' ClosedTerm) where
+  show (Static tm) = "Static " ++ show tm
+  show Dynamic = "Dynamic"
+
+getStatic : ArgMode -> Maybe ClosedTerm
+getStatic Dynamic = Nothing
+getStatic (Static t) = Just t
+
+specialiseTy : {vars : _} ->
+               Nat -> List (Nat, ClosedTerm) -> Term vars -> Term vars
+specialiseTy i specs (Bind fc x (Pi fc' c p ty) sc)
+    = case lookup i specs of
+           Nothing => Bind fc x (Pi fc' c p ty) $
+                        specialiseTy (1 + i) specs sc
+           Just tm => specialiseTy (1 + i) specs (subst (embed tm) sc)
+specialiseTy i specs tm = tm
+
+substLoc : {vs : _} ->
+           Nat -> Term vs -> Term vs -> Term vs
+substLoc i tm (Local fc l idx p)
+    = if i == idx then tm else (Local fc l idx p)
+substLoc i tm (Bind fc x b sc)
+    = Bind fc x (map (substLoc i tm) b) (substLoc (1 + i) (weaken tm) sc)
+substLoc i tm (Meta fc n r args)
+    = Meta fc n r (map @{Compose} (substLoc i tm) args)
+substLoc i tm (App fc f c a) = App fc (substLoc i tm f) c (substLoc i tm a)
+substLoc i tm (As fc s f a) = As fc s (substLoc i tm f) (substLoc i tm a)
+substLoc i tm (TDelayed fc r d) = TDelayed fc r (substLoc i tm d)
+substLoc i tm (TDelay fc r ty d) = TDelay fc r (substLoc i tm ty) (substLoc i tm d)
+substLoc i tm (TForce fc r d) = TForce fc r (substLoc i tm d)
+substLoc i tm x = x
+
+substLocs : {vs : _} ->
+            List (Nat, Term vs) -> Term vs -> Term vs
+substLocs [] tm = tm
+substLocs ((i, tm') :: subs) tm = substLocs subs (substLoc i tm' tm)
+
+mkSubsts : Nat -> List (Nat, ClosedTerm) ->
+           List (Term vs) -> Term vs -> Maybe (List (Nat, Term vs))
+mkSubsts i specs [] rhs = Just []
+mkSubsts i specs (arg :: args) rhs
+    = do subs <- mkSubsts (1 + i) specs args rhs
+         case lookup i specs of
+              Nothing => Just subs
+              Just tm => case arg of
+                              Local _ _ idx _ =>
+                                   Just ((idx, embed tm) :: subs)
+                              As _ _ (Local _ _ idx1 _) (Local _ _ idx2 _) =>
+                                   Just ((idx1, embed tm) :: (idx2, embed tm) :: subs)
+                              As _ _ _ (Local _ _ idx _) =>
+                                   Just ((idx, embed tm) :: subs)
+                              _ => Nothing
+
+specPatByVar : List (Nat, ClosedTerm) -> Clause -> Maybe Clause
+specPatByVar specs (MkClause env lhs rhs)
+    = do let (fn, args) = getFnArgsWithCounts lhs
+         psubs <- mkSubsts 0 specs (map snd args) rhs
+         let lhs' = apply (getLoc fn) fn args
+         pure (MkClause env (substLocs psubs lhs') (substLocs psubs rhs))
+
+specByVar : List (Nat, ClosedTerm) -> List Clause -> Maybe (List Clause)
+specByVar specs [] = pure []
+specByVar specs (p :: ps)
+    = do p' <- specPatByVar specs p
+         ps' <- specByVar specs ps
+         pure (p' :: ps')
+
+dropSpec : Nat -> List (Nat, ClosedTerm) -> List a -> List a
+dropSpec i sargs [] = []
+dropSpec i sargs (x :: xs)
+    = case lookup i sargs of
+           Nothing => x :: dropSpec (1 + i) sargs xs
+           Just _ => dropSpec (1 + i) sargs xs
+
+getSpecPats : {auto c : Ref Ctxt Defs} ->
+              {auto u : Ref UST UState} ->
+              FC -> Name ->
+              (fn : Name) -> (stk : List (FC, RigCount, Term vars)) ->
+              ClosedNF ->
+              List (Nat, ArgMode) ->
+              List (Nat, ClosedTerm) ->
+              List Clause ->
+              Core (Maybe (List ImpClause))
+getSpecPats fc pename fn stk fnty args sargs pats
+   = do let Nothing = specByVar sargs pats
+            | Just specpats =>
+                   do ps <- traverse (unelabPat pename) specpats
+                      pure (Just ps)
+        dynnames <- mkDynNames args
+        let lhs = apply (IVar fc pename) (map (IBindVar fc) dynnames)
+        rhs <- mkRHSargs fnty (IVar fc fn) dynnames args
+        pure (Just [PatClause fc lhs rhs])
+  where
+    mkDynNames : List (Nat, ArgMode) -> Core (List Name)
+    mkDynNames [] = pure []
+    mkDynNames ((_, Dynamic) :: as) = [| genVarName "_pe" :: mkDynNames as |]
+    mkDynNames (_ :: as) = mkDynNames as
+
+    mkRHSargs : ClosedNF -> RawImp -> List Name -> List (Nat, ArgMode) ->
+                Core RawImp
+    mkRHSargs (VBind _ x (Pi _ _ Explicit _) sc) app (a :: as) ((_, Dynamic) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
+             mkRHSargs sc' (IApp fc app (IVar fc a)) as ds
+    mkRHSargs (VBind _ x (Pi {}) sc) app (a :: as) ((_, Dynamic) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
+             mkRHSargs sc' (INamedApp fc app x (IVar fc a)) as ds
+    mkRHSargs (VBind _ x (Pi _ _ Explicit _) sc) app as ((_, Static tm) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
+             tm' <- unelabNoSugar Env.empty tm
+             mkRHSargs sc' (IApp fc app (map rawName tm')) as ds
+    mkRHSargs (VBind _ x (Pi _ _ Implicit _) sc) app as ((_, Static tm) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
+             tm' <- unelabNoSugar Env.empty tm
+             mkRHSargs sc' (INamedApp fc app x (map rawName tm')) as ds
+    mkRHSargs (VBind _ _ (Pi _ _ AutoImplicit _) sc) app as ((_, Static tm) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
+             tm' <- unelabNoSugar Env.empty tm
+             mkRHSargs sc' (IAutoApp fc app (map rawName tm')) as ds
+    mkRHSargs ty app (a :: as) ((_, Dynamic) :: ds)
+        = mkRHSargs ty (IApp fc app (IVar fc a)) as ds
+    mkRHSargs _ app _ _
+        = pure app
+
+    getRawArgs : List (Arg' Name) -> RawImp -> List (Arg' Name)
+    getRawArgs args (IApp fc f arg) = getRawArgs (Explicit fc arg :: args) f
+    getRawArgs args (INamedApp fc f n arg)
+        = getRawArgs (Named fc n arg :: args) f
+    getRawArgs args (IAutoApp fc f arg)
+        = getRawArgs (Auto fc arg :: args) f
+    getRawArgs args tm = args
+
+    reapply : RawImp -> List (Arg' Name) -> RawImp
+    reapply f [] = f
+    reapply f (Explicit fc arg :: args) = reapply (IApp fc f arg) args
+    reapply f (Named fc n arg :: args)
+        = reapply (INamedApp fc f n arg) args
+    reapply f (Auto fc arg :: args)
+        = reapply (IAutoApp fc f arg) args
+
+    dropArgs : Name -> RawImp -> RawImp
+    dropArgs pename tm = reapply (IVar fc pename) (dropSpec 0 sargs (getRawArgs [] tm))
+
+    unelabPat : Name -> Clause -> Core ImpClause
+    unelabPat pename (MkClause env lhs rhs)
+        = do logTerm "specialise" 20 "Unelaborating LHS:" lhs
+             lhsapp <- unelabNoSugar env lhs
+             log "specialise" 20 $ "Unelaborating LHS to: \{show lhsapp}"
+             let lhs' = dropArgs pename (map rawName lhsapp)
+             rhs <- normaliseHolesArgs env rhs
+             rhs <- unelabNoSugar env rhs
+             let rhs = flip mapTTImp rhs $ \case
+                      IHole fc _ => Implicit fc False
+                      tm => tm
+             pure (PatClause fc lhs' (map rawName rhs))
+
+getReducible : List Name -> NameMap Nat -> Defs -> Core (NameMap Nat)
+getReducible [] refs defs = pure refs
+getReducible (n :: rest) refs defs
+  = do let Nothing = lookup n refs
+           | Just _ => getReducible rest refs defs
+       case !(lookupCtxtExact n (gamma defs)) of
+            Nothing => getReducible rest refs defs
+            Just def =>
+              do let refs' = insert n 65536 refs
+                 let calls = refersTo def
+                 getReducible (keys calls ++ rest) refs' defs
+
+logTermPE : {vars : _} ->
+            {auto c : Ref Ctxt Defs} ->
+            LogTopic -> Nat -> Lazy String -> Env Term vars -> Term vars -> Core ()
+logTermPE topic level msg env tm
+    = when !(logging topic level) $
+        do tm' <- normaliseHoles env tm
+           tm' <- toFullNames tm'
+           depth <- getDepth
+           logString depth topic.topic level (msg ++ ": " ++ show tm')
+
+mkSpecDef : {auto c : Ref Ctxt Defs} ->
+            {auto m : Ref MD Metadata} ->
+            {auto u : Ref UST UState} ->
+            {auto s : Ref Syn SyntaxInfo} ->
+            {auto o : Ref ROpts REPLOpts} ->
+            FC -> GlobalDef ->
+            Name -> List (Nat, ArgMode) -> Name -> List (FC, RigCount, Term vars) ->
+            Core (Term vars)
+mkSpecDef {vars} fc gdef pename sargs fn stk
+    = handleUnify {unResolve = True}
+       (do defs <- get Ctxt
+           setAllPublic True
+           let staticargs
+                 = mapMaybe (\ (x, s) => case s of
+                                              Dynamic => Nothing
+                                              Static t => Just (x, t)) sargs
+           let peapp = applyStackWithFC (Ref fc Func pename) (dropSpec 0 staticargs stk)
+           Nothing <- lookupCtxtExact pename (gamma defs)
+               | Just _ =>
+                           do log "specialise" 5 $ "Already specialised " ++ show pename
+                              pure peapp
+           logC "specialise.declare" 5 $
+                   do fnfull <- toFullNames fn
+                      args' <- traverse (\ (i, arg) =>
+                                   do arg' <- the (Core ArgMode) $ case arg of
+                                                   Static a =>
+                                                      pure $ Static !(toFullNames a)
+                                                   Dynamic => pure Dynamic
+                                      pure (show (i, arg'))) sargs
+                      pure $ "Specialising " ++ show fnfull ++
+                             " (" ++ show fn ++ ") -> \{show pename} by " ++
+                             joinBy ", " args'
+           let sty = specialiseTy 0 staticargs (type gdef)
+           logTermPE "specialise" 3 ("Specialised type " ++ show pename) Env.empty sty
+
+           let defflags := propagateFlags (flags gdef)
+           log "specialise.flags" 20 "Defining \{show pename} with flags: \{show defflags}"
+           peidx <- addDef pename
+                  $ the (GlobalDef -> GlobalDef) { flags := defflags }
+                  $ newDef fc pename top Scope.empty sty (specified Public) None
+           addToSave (Resolved peidx)
+
+           let specnames = getAllRefs empty (map snd sargs)
+           specLimits <- traverse (\n => pure (n, 1))
+                                  (keys specnames)
+
+           defs <- get Ctxt
+           reds <- getReducible [fn] empty defs
+           setFlag fc (Resolved peidx) (PartialEval (specLimits ++ toList reds))
+
+           let Function _ _ _ (Just pats) = definition gdef
+               | _ => pure (applyStackWithFC (Ref fc Func fn) stk)
+           logC "specialise" 5 $
+                   do inpats <- traverse unelabDef pats
+                      pure $ "Attempting to specialise:\n" ++
+                             joinBy "\n" (map showPat inpats)
+
+           fnty <- expand !(nf Env.empty (type gdef))
+           Just newpats <- getSpecPats fc pename fn stk fnty
+                                       sargs staticargs pats
+                | Nothing => pure (applyStackWithFC (Ref fc Func fn) stk)
+           log "specialise" 5 $ "New patterns for " ++ show pename ++ ":\n" ++
+                    joinBy "\n" (map showPat newpats)
+           processDecl [InPartialEval] (NestedNames.empty) Env.empty
+                       (IDef fc (Resolved peidx) newpats)
+           setAllPublic False
+           pure peapp)
+        (\err =>
+           do logC "specialise.fail" 1 $ do
+                 fn <- toFullNames fn
+                 pure "Partial evaluation of \{show fn} failed:\n\{show err}"
+              update Ctxt { peFailures $= insert pename () }
+              pure (applyStackWithFC (Ref fc Func fn) stk))
+  where
+    identityFlag : List (Nat, ArgMode) -> Nat -> Maybe Nat
+    identityFlag [] k = pure k
+    identityFlag ((pos, mode) :: sargs) k
+      = k <$ guard (k < pos)
+      <|> (case mode of { Static _ => (`minus` 1); Dynamic => id }) <$> identityFlag sargs k
+
+    propagateFlags : List DefFlag -> List DefFlag
+    propagateFlags = mapMaybe $ \case
+      Deprecate => Nothing
+      Overloadable => Nothing
+      Identity k => Identity <$> identityFlag sargs k
+      fl => Just fl
+
+    getAllRefs : NameMap Bool -> List ArgMode -> NameMap Bool
+    getAllRefs ns (Dynamic :: xs) = getAllRefs ns xs
+    getAllRefs ns (Static t :: xs)
+        = addRefs False (UN Underscore) (getAllRefs ns xs) t
+    getAllRefs ns [] = ns
+
+    unelabDef : Clause -> Core ImpClause
+    unelabDef (MkClause env lhs rhs)
+        = do lhs' <- unelabNoSugar env lhs
+             rhsnf <- normaliseHolesArgs env rhs
+             rhs' <- unelabNoSugar env rhsnf
+             pure (PatClause fc (map rawName lhs') (map rawName rhs'))
+
+    showPat : ImpClause -> String
+    showPat (PatClause _ lhs rhs) = show lhs ++ " = " ++ show rhs
+    showPat _ = "Can't happen"
+
+eraseInferred : {auto c : Ref Ctxt Defs} ->
+                Term vars -> Core (Term vars)
+eraseInferred (Bind fc x b tm)
+    = do b' <- traverse eraseInferred b
+         tm' <- eraseInferred tm
+         pure (Bind fc x b' tm')
+eraseInferred tm
+    = case getFnArgsSpine tm of
+           (f, [<]) => pure f
+           (Ref fc Func n, args) =>
+                do defs <- get Ctxt
+                   Just gdef <- lookupCtxtExact n (gamma defs)
+                        | Nothing => pure tm
+                   let argsE = NatSet.overwrite (erased, Erased fc Placeholder) (inferrable gdef) args
+                   argsE' <- traverse (traversePair eraseInferred) argsE
+                   pure (applySpine fc (Ref fc Func n) argsE')
+           (f, args) =>
+                do args' <- traverse (traversePair eraseInferred) args
+                   pure (applySpine (getLoc f) f args)
+
+specialise : {vars : _} ->
+             {auto c : Ref Ctxt Defs} ->
+             {auto m : Ref MD Metadata} ->
+             {auto u : Ref UST UState} ->
+             {auto s : Ref Syn SyntaxInfo} ->
+             {auto o : Ref ROpts REPLOpts} ->
+             FC -> Env Term vars -> GlobalDef ->
+             Name -> List (FC, RigCount, Term vars) ->
+             Core (Maybe (Term vars))
+specialise {vars} fc env gdef fn stk
+    = let specs = specArgs gdef in
+      if NatSet.isEmpty specs then pure Nothing else do
+        fnfull <- toFullNames fn
+        Just sargs <- getSpecArgs 0 specs stk
+            | Nothing => pure Nothing
+        sargs <- for sargs $ traversePair $ traverseArgMode $ \tm =>
+                   normalise Env.empty tm
+        let nhash = hash !(traverse toFullNames $ mapMaybe getStatic $ map snd sargs)
+                       `hashWithSalt` fnfull
+        let pename = NS partialEvalNS
+                     (UN $ Basic ("PE_" ++ nameRoot fnfull ++ "_" ++ asHex (cast nhash)))
+        defs <- get Ctxt
+        case lookup pename (peFailures defs) of
+             Nothing => Just <$> mkSpecDef fc gdef pename sargs fn stk
+             Just _ => pure Nothing
+  where
+    concrete : {vars : _} -> Term vars -> Maybe ClosedTerm
+    concrete tm = shrink tm none
+
+    getSpecArgs : Nat -> NatSet -> List (FC, RigCount, Term vars) ->
+                  Core (Maybe (List (Nat, ArgMode)))
+    getSpecArgs i specs [] = pure (Just [])
+    getSpecArgs i specs ((_, _, x) :: xs)
+        = do Just xs' <- getSpecArgs (1 + i) specs xs
+                 | Nothing => pure Nothing
+             if i `elem` specs
+                then do x' <- normaliseHoles env x
+                        x' <- eraseInferred x'
+                        let Just xok = concrete x'
+                            | Nothing => pure Nothing
+                        pure $ Just ((i, Static xok) :: xs')
+                else pure $ Just ((i, Dynamic) :: xs')
+
+findSpecs : {vars : _} ->
+            {auto c : Ref Ctxt Defs} ->
+            {auto m : Ref MD Metadata} ->
+            {auto u : Ref UST UState} ->
+            {auto s : Ref Syn SyntaxInfo} ->
+            {auto o : Ref ROpts REPLOpts} ->
+            Env Term vars -> List (FC, RigCount, Term vars) -> Term vars ->
+            Core (Term vars)
+findSpecs env stk (Ref fc Func fn)
+    = do defs <- get Ctxt
+         Just gdef <- lookupCtxtExact fn (gamma defs)
+              | Nothing => pure (applyStackWithFC (Ref fc Func fn) stk)
+         Just r <- specialise fc env gdef fn stk
+              | Nothing => pure (applyStackWithFC (Ref fc Func fn) stk)
+         pure r
+findSpecs env stk (Meta fc n i args)
+    = do args' <- traverse (traversePair $ findSpecs env []) args
+         pure $ applyStackWithFC (Meta fc n i args') stk
+findSpecs env stk (Bind fc x b sc)
+    = do b' <- traverse (findSpecs env []) b
+         sc' <- findSpecs (Env.bind env b') [] sc
+         pure $ applyStackWithFC (Bind fc x b' sc') stk
+findSpecs env stk (App fc fn c arg)
+    = do arg' <- findSpecs env [] arg
+         findSpecs env ((fc, c, arg') :: stk) fn
+findSpecs env stk (TDelayed fc r tm)
+    = do tm' <- findSpecs env [] tm
+         pure $ applyStackWithFC (TDelayed fc r tm') stk
+findSpecs env stk (TDelay fc r ty tm)
+    = do ty' <- findSpecs env [] ty
+         tm' <- findSpecs env [] tm
+         pure $ applyStackWithFC (TDelay fc r ty' tm') stk
+findSpecs env stk (TForce fc r tm)
+    = do tm' <- findSpecs env [] tm
+         pure $ applyStackWithFC (TForce fc r tm') stk
+findSpecs env stk (As fc use as pat)
+    = do as' <- findSpecs env [] as
+         pat' <- findSpecs env [] pat
+         pure $ applyStackWithFC (As fc use as' pat') stk
+findSpecs env stk (Case fc ct rig sc scTy alts)
+    = do sc' <- findSpecs env [] sc
+         scTy' <- findSpecs env [] scTy
+         alts' <- traverse findSpecsAlt alts
+         pure $ applyStackWithFC (Case fc ct rig sc' scTy' alts') stk
+  where
+    findSpecsScope : {vars : _} -> Env Term vars -> CaseScope vars -> Core (CaseScope vars)
+    findSpecsScope env (RHS fs rhs)
+        = do fs' <- traverse (\ (v, tm) => pure (v, !(findSpecs env [] tm))) fs
+             rhs' <- findSpecs env [] rhs
+             pure (RHS fs' rhs')
+    findSpecsScope env (Arg rig x sc)
+        = do let b = PVar fc top Explicit (Erased fc Placeholder)
+             sc' <- findSpecsScope (Env.bind env b) sc
+             pure (Arg rig x sc')
+
+    findSpecsAlt : CaseAlt vars -> Core (CaseAlt vars)
+    findSpecsAlt (ConCase fc n tag sc)
+        = ConCase fc n tag <$> findSpecsScope env sc
+    findSpecsAlt (DelayCase fc ty arg rhs)
+        = do let b = PVar fc top Explicit (Erased fc Placeholder)
+             rhs' <- findSpecs (Env.bind (Env.bind env b) (map weaken b)) [] rhs
+             pure (DelayCase fc ty arg rhs')
+    findSpecsAlt (ConstCase fc c rhs)
+        = ConstCase fc c <$> findSpecs env [] rhs
+    findSpecsAlt (DefaultCase fc rhs)
+        = DefaultCase fc <$> findSpecs env [] rhs
+findSpecs env stk (PrimOp fc op args)
+    = do args' <- traverseVect (findSpecs env []) args
+         pure $ applyStackWithFC (PrimOp fc op args') stk
+findSpecs env stk tm = pure $ applyStackWithFC tm stk
+
+export
+applySpecialise : {vars : _} ->
+                  {auto c : Ref Ctxt Defs} ->
+                  {auto m : Ref MD Metadata} ->
+                  {auto u : Ref UST UState} ->
+                  {auto s : Ref Syn SyntaxInfo} ->
+                  {auto o : Ref ROpts REPLOpts} ->
+                  Env Term vars ->
+                  Maybe (List (Name, Nat)) ->
+                  Term vars ->
+                  Core (Term vars)
+applySpecialise env Nothing tm
+    = findSpecs env [] tm
+applySpecialise env (Just _) tmin
+    = do tm <- toResolvedNames tmin
+         tm' <- normalise env tm
+         tm' <- findSpecs env [] tm'
+         tmfull <- toFullNames tm'
+         logTermPE "specialise" 5 "New RHS" env tmfull
+         pure tmfull

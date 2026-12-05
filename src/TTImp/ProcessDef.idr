@@ -29,6 +29,7 @@ import TTImp.Elab.Binders
 import TTImp.Elab.Check
 import TTImp.Elab.Utils
 import TTImp.Impossible
+import TTImp.PartialEval
 import TTImp.TTImp
 import TTImp.TTImp.Functor
 import TTImp.ProcessType
@@ -904,8 +905,7 @@ mkRunTime fc (ct, n)
         = do lhs_erased <- erase linear env lhs
              -- Partially evaluate RHS here, where appropriate
              rhs' <- applyTransforms env rhs
-             -- Yaffle has no it
-             -- rhs' <- applySpecialise env spec rhs'
+             rhs' <- applySpecialise env spec rhs'
              rhs_erased <- erase linear env rhs'
              pure (MkClause env lhs_erased rhs_erased)
 
