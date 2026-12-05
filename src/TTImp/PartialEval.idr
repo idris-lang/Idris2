@@ -1,11 +1,12 @@
 module TTImp.PartialEval
-{--
-import Data.String
 
 import Core.Env
 import Core.Hash
 import Core.Metadata
-import Core.Value
+import Core.Evaluate
+import Core.Evaluate.Value
+import Core.Evaluate.Normalise
+import Core.Evaluate.Expand
 import Core.UnifyState
 
 import Idris.REPL.Opts
@@ -20,11 +21,11 @@ import TTImp.Unelab
 import Protocol.Hex
 
 import Data.String
+import Data.Vect
 
 import Libraries.Data.NameMap
 import Libraries.Data.NatSet
 import Libraries.Data.WithDefault
-import Libraries.Data.SnocList.SizeOf
 
 %default covering
 
@@ -94,18 +95,14 @@ mkSubsts i specs (arg :: args) rhs
 
 -- In the case where all the specialised positions are variables on the LHS,
 -- substitute the term in on the RHS
-specPatByVar : List (Nat, ClosedTerm) ->
-               (vs ** (Env Term vs, Term vs, Term vs)) ->
-               Maybe (vs ** (Env Term vs, Term vs, Term vs))
-specPatByVar specs (vs ** (env, lhs, rhs))
+specPatByVar : List (Nat, ClosedTerm) -> Clause -> Maybe Clause
+specPatByVar specs (MkClause env lhs rhs)
     = do let (fn, args) = getFnArgsWithCounts lhs
          psubs <- mkSubsts 0 specs (map snd args) rhs
          let lhs' = apply (getLoc fn) fn args
-         pure (vs ** (env, substLocs psubs lhs', substLocs psubs rhs))
+         pure (MkClause env (substLocs psubs lhs') (substLocs psubs rhs))
 
-specByVar : List (Nat, ClosedTerm) ->
-            List (vs ** (Env Term vs, Term vs, Term vs)) ->
-            Maybe (List (vs ** (Env Term vs, Term vs, Term vs)))
+specByVar : List (Nat, ClosedTerm) -> List Clause -> Maybe (List Clause)
 specByVar specs [] = pure []
 specByVar specs (p :: ps)
     = do p' <- specPatByVar specs p
@@ -126,7 +123,7 @@ getSpecPats : {auto c : Ref Ctxt Defs} ->
               ClosedNF -> -- Type of 'fn'
               List (Nat, ArgMode) -> -- All the arguments
               List (Nat, ClosedTerm) -> -- Just the static ones
-              List (vs ** (Env Term vs, Term vs, Term vs)) ->
+              List Clause ->
               Core (Maybe (List ImpClause))
 getSpecPats fc pename fn stk fnty args sargs pats
    = do -- First, see if all the specialised positions are variables. If so,
@@ -153,27 +150,22 @@ getSpecPats fc pename fn stk fnty args sargs pats
     -- the latter two correspond appropriately.
     mkRHSargs : ClosedNF -> RawImp -> List Name -> List (Nat, ArgMode) ->
                 Core RawImp
-    mkRHSargs (NBind _ x (Pi _ _ Explicit _) sc) app (a :: as) ((_, Dynamic) :: ds)
-        = do defs <- get Ctxt
-             sc' <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+    mkRHSargs (VBind _ x (Pi _ _ Explicit _) sc) app (a :: as) ((_, Dynamic) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
              mkRHSargs sc' (IApp fc app (IVar fc a)) as ds
-    mkRHSargs (NBind _ x (Pi {}) sc) app (a :: as) ((_, Dynamic) :: ds)
-        = do defs <- get Ctxt
-             sc' <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+    mkRHSargs (VBind _ x (Pi {}) sc) app (a :: as) ((_, Dynamic) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
              mkRHSargs sc' (INamedApp fc app x (IVar fc a)) as ds
-    mkRHSargs (NBind _ x (Pi _ _ Explicit _) sc) app as ((_, Static tm) :: ds)
-        = do defs <- get Ctxt
-             sc' <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+    mkRHSargs (VBind _ x (Pi _ _ Explicit _) sc) app as ((_, Static tm) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
              tm' <- unelabNoSugar Env.empty tm
              mkRHSargs sc' (IApp fc app (map rawName tm')) as ds
-    mkRHSargs (NBind _ x (Pi _ _ Implicit _) sc) app as ((_, Static tm) :: ds)
-        = do defs <- get Ctxt
-             sc' <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+    mkRHSargs (VBind _ x (Pi _ _ Implicit _) sc) app as ((_, Static tm) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
              tm' <- unelabNoSugar Env.empty tm
              mkRHSargs sc' (INamedApp fc app x (map rawName tm')) as ds
-    mkRHSargs (NBind _ _ (Pi _ _ AutoImplicit _) sc) app as ((_, Static tm) :: ds)
-        = do defs <- get Ctxt
-             sc' <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+    mkRHSargs (VBind _ _ (Pi _ _ AutoImplicit _) sc) app as ((_, Static tm) :: ds)
+        = do sc' <- expand !(sc (pure (VErased fc Placeholder)))
              tm' <- unelabNoSugar Env.empty tm
              mkRHSargs sc' (IAutoApp fc app (map rawName tm')) as ds
     -- Type will depend on the value here (we assume a variadic function) but
@@ -202,26 +194,19 @@ getSpecPats fc pename fn stk fnty args sargs pats
     dropArgs : Name -> RawImp -> RawImp
     dropArgs pename tm = reapply (IVar fc pename) (dropSpec 0 sargs (getRawArgs [] tm))
 
-    unelabPat : Name -> (vs ** (Env Term vs, Term vs, Term vs)) ->
+    unelabPat : Name -> Clause ->
                 Core ImpClause
-    unelabPat pename (_ ** (env, lhs, rhs))
+    unelabPat pename (MkClause env lhs rhs)
         = do logTerm "specialise" 20 "Unelaborating LHS:" lhs
              lhsapp <- unelabNoSugar env lhs
              log "specialise" 20 $ "Unelaborating LHS to: \{show lhsapp}"
              let lhs' = dropArgs pename (map rawName lhsapp)
-             defs <- get Ctxt
-             rhs <- normaliseArgHoles defs env rhs
+             rhs <- normaliseHolesArgs env rhs
              rhs <- unelabNoSugar env rhs
              let rhs = flip mapTTImp rhs $ \case
                       IHole fc _ => Implicit fc False
                       tm => tm
              pure (PatClause fc lhs' (map rawName rhs))
-
-    unelabLHS : Name -> (vs ** (Env Term vs, Term vs, Term vs)) ->
-                Core RawImp
-    unelabLHS pename (_ ** (env, lhs, rhs))
-        = do lhsapp <- unelabNoSugar env lhs
-             pure $ dropArgs pename (map rawName lhsapp)
 
 -- Get the reducible names in a function to be partially evaluated. In practice,
 -- that's all the functions it refers to
@@ -297,14 +282,14 @@ mkSpecDef {vars} fc gdef pename sargs fn stk
            reds <- getReducible [fn] empty defs
            setFlag fc (Resolved peidx) (PartialEval (specLimits ++ toList reds))
 
-           let PMDef pminfo pmargs ct tr pats = definition gdef
+           let Function _ _ _ (Just pats) = definition gdef
                | _ => pure (applyStackWithFC (Ref fc Func fn) stk)
            logC "specialise" 5 $
                    do inpats <- traverse unelabDef pats
                       pure $ "Attempting to specialise:\n" ++
                              joinBy "\n" (map showPat inpats)
 
-           Just newpats <- getSpecPats fc pename fn stk !(nf defs Env.empty (type gdef))
+           Just newpats <- getSpecPats fc pename fn stk !(expand !(nf Env.empty (type gdef)))
                                        sargs staticargs pats
                 | Nothing => pure (applyStackWithFC (Ref fc Func fn) stk)
            log "specialise" 5 $ "New patterns for " ++ show pename ++ ":\n" ++
@@ -345,18 +330,11 @@ mkSpecDef {vars} fc gdef pename sargs fn stk
         = addRefs False (UN Underscore) (getAllRefs ns xs) t
     getAllRefs ns [] = ns
 
-    updateApp : Name -> RawImp -> RawImp
-    updateApp n (IApp fc f a) = IApp fc (updateApp n f) a
-    updateApp n (IAutoApp fc f a) = IAutoApp fc (updateApp n f) a
-    updateApp n (INamedApp fc f m a) = INamedApp fc (updateApp n f) m a
-    updateApp n f = IVar fc n
-
-    unelabDef : (vs ** (Env Term vs, Term vs, Term vs)) ->
+    unelabDef : Clause ->
                 Core ImpClause
-    unelabDef (_ ** (env, lhs, rhs))
+    unelabDef (MkClause env lhs rhs)
         = do lhs' <- unelabNoSugar env lhs
-             defs <- get Ctxt
-             rhsnf <- normaliseArgHoles defs env rhs
+             rhsnf <- normaliseHolesArgs env rhs
              rhs' <- unelabNoSugar env rhsnf
              pure (PatClause fc (map rawName lhs') (map rawName rhs'))
 
@@ -404,10 +382,9 @@ specialise {vars} fc env gdef fn stk
         -- or holes in them, so they can be a ClosedTerm) we can specialise
         Just sargs <- getSpecArgs 0 specs stk
             | Nothing => pure Nothing
-        defs <- get Ctxt
-        sargs <- for sargs $ traversePair $ traverseArgMode $ \ tm =>
-                   normalise defs Env.empty tm
-        let nhash = hash !(toFullNames $ mapMaybe getStatic $ map snd sargs)
+        sargs <- for sargs $ traversePair $ traverseArgMode $ \tm =>
+                   normalise Env.empty tm
+        let nhash = hash !(traverse toFullNames $ mapMaybe getStatic $ map snd sargs)
                        `hashWithSalt` fnfull -- add function name to hash to avoid namespace clashes
         let pename = NS partialEvalNS
                      (UN $ Basic ("PE_" ++ nameRoot fnfull ++ "_" ++ asHex (cast nhash)))
@@ -427,8 +404,7 @@ specialise {vars} fc env gdef fn stk
         = do Just xs' <- getSpecArgs (1 + i) specs xs
                  | Nothing => pure Nothing
              if i `elem` specs
-                then do defs <- get Ctxt
-                        x' <- normaliseHoles defs env x
+                then do x' <- normaliseHoles env x
                         x' <- eraseInferred x'
                         let Just xok = concrete x'
                             | Nothing => pure Nothing
@@ -470,224 +446,41 @@ findSpecs env stk (TDelay fc r ty tm)
 findSpecs env stk (TForce fc r tm)
     = do tm' <- findSpecs env [] tm
          pure $ applyStackWithFC (TForce fc r tm') stk
+findSpecs env stk (As fc use as pat)
+    = do as' <- findSpecs env [] as
+         pat' <- findSpecs env [] pat
+         pure $ applyStackWithFC (As fc use as' pat') stk
+findSpecs env stk (Case fc ct rig sc scTy alts)
+    = do sc' <- findSpecs env [] sc
+         scTy' <- findSpecs env [] scTy
+         alts' <- traverse findSpecsAlt alts
+         pure $ applyStackWithFC (Case fc ct rig sc' scTy' alts') stk
+  where
+    findSpecsScope : {vars : _} -> Env Term vars -> CaseScope vars -> Core (CaseScope vars)
+    findSpecsScope env (RHS fs rhs)
+        = do fs' <- traverse (\ (v, tm) => pure (v, !(findSpecs env [] tm))) fs
+             rhs' <- findSpecs env [] rhs
+             pure (RHS fs' rhs')
+    findSpecsScope env (Arg rig x sc)
+        = do let b = PVar fc top Explicit (Erased fc Placeholder)
+             sc' <- findSpecsScope (Env.bind env b) sc
+             pure (Arg rig x sc')
+
+    findSpecsAlt : CaseAlt vars -> Core (CaseAlt vars)
+    findSpecsAlt (ConCase fc n tag sc)
+        = ConCase fc n tag <$> findSpecsScope env sc
+    findSpecsAlt (DelayCase fc ty arg rhs)
+        = do let b = PVar fc top Explicit (Erased fc Placeholder)
+             rhs' <- findSpecs (Env.bind (Env.bind env b) (map weaken b)) [] rhs
+             pure (DelayCase fc ty arg rhs')
+    findSpecsAlt (ConstCase fc c rhs)
+        = ConstCase fc c <$> findSpecs env [] rhs
+    findSpecsAlt (DefaultCase fc rhs)
+        = DefaultCase fc <$> findSpecs env [] rhs
+findSpecs env stk (PrimOp fc op args)
+    = do args' <- traverseVect (findSpecs env []) args
+         pure $ applyStackWithFC (PrimOp fc op args') stk
 findSpecs env stk tm = pure $ applyStackWithFC tm stk
-
-bName : {auto q : Ref QVar Int} -> String -> Core Name
-bName n
-    = do i <- get QVar
-         put QVar (i + 1)
-         pure (MN n i)
-
--- This is like 'quote' in 'Normalise', except that when we encounter a
--- function name we need to check whether to specialise.
--- (Sorry about all the repetition - I don't really want to export those
--- internal details, and there is a small but crucial change where we call
--- quoteHead as compared with the version in Core.Normalise, to deal with
--- checking for specialised applications.)
-mutual
-  quoteArgs : {bound, free : _} ->
-              {auto c : Ref Ctxt Defs} ->
-              {auto m : Ref MD Metadata} ->
-              {auto u : Ref UST UState} ->
-              {auto s : Ref Syn SyntaxInfo} ->
-              {auto o : Ref ROpts REPLOpts} ->
-              Ref QVar Int -> Defs -> Bounds bound ->
-              Env Term free -> SnocList (RigCount, Closure free) ->
-              Core (SnocList (RigCount, Term (Scope.addInner free bound)))
-  quoteArgs q defs bounds env [<] = pure [<]
-  quoteArgs q defs bounds env (args :< (c, a))
-      = pure $ (!(quoteArgs q defs bounds env args) :<
-                (c, !(quoteGenNF q defs bounds env !(evalClosure defs a))))
-
-  quoteArgsWithFC : {auto c : Ref Ctxt Defs} ->
-                    {auto m : Ref MD Metadata} ->
-                    {auto u : Ref UST UState} ->
-                    {auto s : Ref Syn SyntaxInfo} ->
-                    {auto o : Ref ROpts REPLOpts} ->
-                    {bound, free : _} ->
-                    Ref QVar Int -> Defs -> Bounds bound ->
-                    Env Term free -> Spine free ->
-                    Core (SnocList (FC, RigCount, Term (Scope.addInner free bound)))
-  quoteArgsWithFC q defs bounds env terms
-      = pure $ zip (map fst terms) !(quoteArgs q defs bounds env (map snd terms))
-
-  quoteHead : {bound, free : _} ->
-              {auto c : Ref Ctxt Defs} ->
-              {auto m : Ref MD Metadata} ->
-              {auto u : Ref UST UState} ->
-              {auto s : Ref Syn SyntaxInfo} ->
-              {auto o : Ref ROpts REPLOpts} ->
-              Ref QVar Int -> Defs ->
-              FC -> Bounds bound -> Env Term free -> NHead free ->
-              Core (Term (Scope.addInner free bound))
-  quoteHead {bound} q defs fc bounds env (NLocal mrig _ prf)
-      = let MkVar prf' = weakenNs (mkSizeOf bound) (MkVar prf) in
-            pure $ Local fc mrig _ prf'
-  quoteHead q defs fc bounds env (NRef Bound (MN n i))
-      = case findName bounds of
-             Just (MkVar p) => pure $ Local fc Nothing _ (embedIsVar p)
-             Nothing => pure $ Ref fc Bound (MN n i)
-    where
-      findName : Bounds bound' -> Maybe (Var bound')
-      findName None = Nothing
-      findName (Add x (MN n' i') ns)
-          = if i == i' -- this uniquely identifies it, given how we
-                       -- generated the names, and is a faster test!
-               then Just first
-               else do MkVar p <-findName ns
-                       Just (MkVar (Later p))
-      findName (Add x _ ns)
-          = do MkVar p <-findName ns
-               Just (MkVar (Later p))
-  quoteHead q defs fc bounds env (NRef nt n) = pure $ Ref fc nt n
-  quoteHead q defs fc bounds env (NMeta n i args)
-      = do args' <- quoteArgs q defs bounds env args
-           pure $ Meta fc n i (toList args')
-
-  quotePi : {bound, free : _} ->
-            {auto c : Ref Ctxt Defs} ->
-            {auto m : Ref MD Metadata} ->
-            {auto u : Ref UST UState} ->
-            {auto s : Ref Syn SyntaxInfo} ->
-            {auto o : Ref ROpts REPLOpts} ->
-            Ref QVar Int -> Defs -> Bounds bound ->
-            Env Term free -> PiInfo (Closure free) ->
-            Core (PiInfo (Term (Scope.addInner free bound)))
-  quotePi q defs bounds env Explicit = pure Explicit
-  quotePi q defs bounds env Implicit = pure Implicit
-  quotePi q defs bounds env AutoImplicit = pure AutoImplicit
-  quotePi q defs bounds env (DefImplicit t)
-      = do t' <- quoteGenNF q defs bounds env !(evalClosure defs t)
-           pure (DefImplicit t')
-
-  quoteBinder : {bound, free : _} ->
-                {auto c : Ref Ctxt Defs} ->
-                {auto m : Ref MD Metadata} ->
-                {auto u : Ref UST UState} ->
-                {auto s : Ref Syn SyntaxInfo} ->
-                {auto o : Ref ROpts REPLOpts} ->
-                Ref QVar Int -> Defs -> Bounds bound ->
-                Env Term free -> Binder (Closure free) ->
-                Core (Binder (Term (Scope.addInner free bound)))
-  quoteBinder q defs bounds env (Lam fc r p ty)
-      = do ty' <- quoteGenNF q defs bounds env !(evalClosure defs ty)
-           p' <- quotePi q defs bounds env p
-           pure (Lam fc r p' ty')
-  quoteBinder q defs bounds env (Let fc r val ty)
-      = do val' <- quoteGenNF q defs bounds env !(evalClosure defs val)
-           ty' <- quoteGenNF q defs bounds env !(evalClosure defs ty)
-           pure (Let fc r val' ty')
-  quoteBinder q defs bounds env (Pi fc r p ty)
-      = do ty' <- quoteGenNF q defs bounds env !(evalClosure defs ty)
-           p' <- quotePi q defs bounds env p
-           pure (Pi fc r p' ty')
-  quoteBinder q defs bounds env (PVar fc r p ty)
-      = do ty' <- quoteGenNF q defs bounds env !(evalClosure defs ty)
-           p' <- quotePi q defs bounds env p
-           pure (PVar fc r p' ty')
-  quoteBinder q defs bounds env (PLet fc r val ty)
-      = do val' <- quoteGenNF q defs bounds env !(evalClosure defs val)
-           ty' <- quoteGenNF q defs bounds env !(evalClosure defs ty)
-           pure (PLet fc r val' ty')
-  quoteBinder q defs bounds env (PVTy fc r ty)
-      = do ty' <- quoteGenNF q defs bounds env !(evalClosure defs ty)
-           pure (PVTy fc r ty')
-
-  quoteGenNF : {bound, vars : _} ->
-               {auto c : Ref Ctxt Defs} ->
-               {auto m : Ref MD Metadata} ->
-               {auto u : Ref UST UState} ->
-               {auto s : Ref Syn SyntaxInfo} ->
-               {auto o : Ref ROpts REPLOpts} ->
-               Ref QVar Int ->
-               Defs -> Bounds bound ->
-               Env Term vars -> NF vars -> Core (Term (Scope.addInner vars bound))
-  quoteGenNF q defs bound env (NBind fc n b sc)
-      = do var <- bName "qv"
-           sc' <- quoteGenNF q defs (Add n var bound) env
-                       !(sc defs (toClosure defaultOpts env (Ref fc Bound var)))
-           b' <- quoteBinder q defs bound env b
-           pure (Bind fc n b' sc')
-  -- IMPORTANT CASE HERE
-  -- If fn is to be specialised, quote the args directly (no further
-  -- reduction) then call specialise. Otherwise, quote as normal
-  quoteGenNF q defs bound env (NApp fc (NRef Func fn) args)
-      = do Just gdef <- lookupCtxtExact fn (gamma defs)
-                | Nothing => do args' <- quoteArgsWithFC q defs bound env args
-                                pure $ applySpineWithFC (Ref fc Func fn) args'
-           args' <- quoteArgsWithFC q defs bound env args
-           let False = NatSet.isEmpty (specArgs gdef)
-               | _ => pure $ applySpineWithFC (Ref fc Func fn) args'
-           Just r <- specialise fc (extendEnv bound env) gdef fn (toList args')
-                | Nothing =>
-                     -- can't specialise, keep the arguments
-                     -- unreduced
-                     do empty <- clearDefs defs
-                        args' <- quoteArgsWithFC q empty bound env args
-                        pure $ applySpineWithFC (Ref fc Func fn) args'
-           pure r
-     where
-       extendEnv : Bounds bs -> Env Term vs -> Env Term (Scope.addInner vs bs)
-       extendEnv None env = env
-       extendEnv (Add x n bs) env
-           -- We're just using this to evaluate holes in the right scope, so
-           -- a placeholder binder is fine
-           = extendEnv bs env :< Lam fc top Explicit (Erased fc Placeholder)
-  quoteGenNF q defs bound env (NApp fc f args)
-      = do f' <- quoteHead q defs fc bound env f
-           args' <- quoteArgsWithFC q defs bound env args
-           pure $ applySpineWithFC f' args'
-  quoteGenNF q defs bound env (NDCon fc n t ar args)
-      = do args' <- quoteArgsWithFC q defs bound env args
-           pure $ applySpineWithFC (Ref fc (DataCon t ar) n) args'
-  quoteGenNF q defs bound env (NTCon fc n ar args)
-      = do args' <- quoteArgsWithFC q defs bound env args
-           pure $ applySpineWithFC (Ref fc (TyCon ar) n) args'
-  quoteGenNF q defs bound env (NAs fc s n pat)
-      = do n' <- quoteGenNF q defs bound env n
-           pat' <- quoteGenNF q defs bound env pat
-           pure (As fc s n' pat')
-  quoteGenNF q defs bound env (NDelayed fc r arg)
-      = do argQ <- quoteGenNF q defs bound env arg
-           pure (TDelayed fc r argQ)
-  quoteGenNF q defs bound env (NDelay fc r ty arg)
-      -- unlike main evaluator, we want to look under Delays
-      = do argNF <- evalClosure defs arg
-           argQ <- quoteGenNF q defs bound env argNF
-           tyNF <- evalClosure defs ty
-           tyQ <- quoteGenNF q defs bound env tyNF
-           pure (TDelay fc r tyQ argQ)
-    where
-      toHolesOnly : Closure vs -> Closure vs
-      toHolesOnly (MkClosure _ locs env tm)
-          = MkClosure withHoles locs env tm
-      toHolesOnly c = c
-  quoteGenNF q defs bound env (NForce fc r arg args)
-      = do args' <- quoteArgsWithFC q defs bound env args
-           case arg of
-                NDelay fc _ _ arg =>
-                   do argNF <- evalClosure defs arg
-                      pure $ applySpineWithFC !(quoteGenNF q defs bound env argNF) args'
-                _ => do arg' <- quoteGenNF q defs bound env arg
-                        pure $ applySpineWithFC (TForce fc r arg') args'
-  quoteGenNF q defs bound env (NPrimVal fc c) = pure $ PrimVal fc c
-  quoteGenNF q defs bound env (NErased fc Impossible) = pure $ Erased fc Impossible
-  quoteGenNF q defs bound env (NErased fc Placeholder) = pure $ Erased fc Placeholder
-  quoteGenNF q defs bound env (NErased fc (Dotted t))
-    = pure $ Erased fc $ Dotted !(quoteGenNF q defs bound env t)
-  quoteGenNF q defs bound env (NType fc u) = pure $ TType fc u
-
-evalRHS : {vars : _} ->
-          {auto c : Ref Ctxt Defs} ->
-          {auto m : Ref MD Metadata} ->
-          {auto u : Ref UST UState} ->
-          {auto s : Ref Syn SyntaxInfo} ->
-          {auto o : Ref ROpts REPLOpts} ->
-          Env Term vars -> NF vars -> Core (Term vars)
-evalRHS env nf
-    = do q <- newRef QVar 0
-         defs <- get Ctxt
-         quoteGenNF q defs None env nf
 
 export
 applySpecialise : {vars : _} ->
@@ -706,10 +499,9 @@ applySpecialise env Nothing tm
     = findSpecs env [] tm -- not specialising, just search through RHS
 applySpecialise env (Just ls) tmin -- specialising, evaluate RHS while looking
                                  -- for names to specialise
-    = do defs <- get Ctxt
-         tm <- toResolvedNames tmin
-         nf <- nf defs env tm
-         tm' <- evalRHS env nf
+    = do tm <- toResolvedNames tmin
+         tm' <- normalise env tm
+         tm' <- findSpecs env [] tm'
          tmfull <- toFullNames tm'
          logTermNF "specialise" 5 ("New RHS") env tmfull
          pure tmfull
