@@ -340,6 +340,15 @@ addSemanticDecorations decors
          put MD $ {semanticHighlighting
                      := (fromList newDecors) `union` posmap} meta
 
+export
+normaliseHolesArgs : {auto c : Ref Ctxt Defs} ->
+                     {vars: _} ->
+                     Env Term vars -> Term vars -> Core (Term vars)
+normaliseHolesArgs env tm
+    = do val <- nfHolesArgs env tm
+         -- quoteHoles drives ttimp/perf003 to freeze
+         -- so, only quote is possible
+         quote env val
 
 -- Normalise all the types of the names, since they might have had holes
 -- when added and the holes won't necessarily get saved
@@ -356,7 +365,7 @@ normaliseTypes
              Core (NonEmptyFC, (Name, Nat, ClosedTerm))
     nfType defs (loc, (n, len, ty))
       -- See nfHolesArgs at elabTermSub of TTImp.Elab
-       = pure (loc, (n, len, !(quote Env.empty !(nfHolesArgs Env.empty ty))))
+       = pure (loc, (n, len, !(normaliseHolesArgs Env.empty ty)))
 
 record TTMFile where
   constructor MkTTMFile

@@ -155,7 +155,7 @@ elabTermSub {vars} defining mode opts nest env env' sub tm ty
          defs <- get Ctxt
 
          logTerm "elab" 10 "Term before nfHolesArgs" chktm
-         chktm <- quote env !(nfHolesArgs env chktm)
+         chktm <- normaliseHolesArgs env chktm
          logTerm "elab" 5 "Term after nfHolesArgs PE:\{show inPE}" chktm
 
          -- Linearity and hole checking.

@@ -10,6 +10,7 @@ import Core.TT
 
 import Data.SnocList
 
+import Libraries.Data.SnocList.SizeOf
 
 parameters {auto c : Ref Ctxt Defs}
 
@@ -81,14 +82,49 @@ parameters {auto c : Ref Ctxt Defs}
   echeckBinder rig env (PVTy fc c ty)
       = pure (PVTy fc c ty)
 
+  substMeta : {drop, vars : _} ->
+              Term (Scope.addInner vars drop) -> List (Term vars) ->
+              SizeOf drop -> SubstEnv drop vars ->
+              Core (Term vars)
+  substMeta (Bind bfc n (Lam _ c e ty) sc) (a :: as) drop env
+      = substMeta sc as (suc drop) (Subst.bind {tm = Term} env a)
+  substMeta (Bind bfc n (Let _ c val ty) sc) as drop env
+      = substMeta (subst val sc) as drop env
+  substMeta rhs [] drop env = pure (substs drop env rhs)
+  substMeta rhs _ _ _
+      = throw (InternalError "Badly formed metavar solution")
+
+  expandMeta : {vars : _} ->
+               RigCount -> Env Term vars ->
+               Name -> Int -> Def -> List (RigCount, Term vars) ->
+               Core (Term vars)
+  expandMeta rig env n idx (Function _ fn _ _) args
+      = do tm <- substMeta (embed fn) (map snd args) zero (Subst.empty {tm = Term})
+           echeck rig env tm
+  expandMeta rig env n idx def _
+      = throw (InternalError ("Badly formed metavar solution " ++ show n ++ " " ++ show def))
+
   echeck rig env (Meta fc n i args)
-      = do args' <- traverse (\ (c, arg) => do
-                           let argRig = rigMult rig c
-                           if isErased argRig
-                              then pure (c, Erased fc Placeholder)
-                              else do arg' <- echeck (rigMult rig c) env arg
-                                      pure (c, arg')) args
-           pure (Meta fc n i args')
+      = do defs <- get Ctxt
+           Just gdef <- lookupCtxtExact (Resolved i) (gamma defs)
+                | _ => undefinedName fc n
+           let expand = branchZero
+                          (case type gdef of
+                                Erased {} => True
+                                _ => False)
+                          (case definition gdef of
+                                Function {} => True
+                                _ => False)
+                          rig
+           if expand
+              then expandMeta rig env n i (definition gdef) args
+              else do args' <- traverse (\ (c, arg) => do
+                                   let argRig = rigMult rig c
+                                   if isErased argRig
+                                      then pure (c, Erased fc Placeholder)
+                                      else do arg' <- echeck (rigMult rig c) env arg
+                                              pure (c, arg')) args
+                      pure (Meta fc n i args')
   echeck rig_in env (Bind fc nm b sc)
       = do b' <- echeckBinder rig env b
 
