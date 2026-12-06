@@ -113,6 +113,7 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed interactive case splitting to reject invalid generated clauses (#1849).
 * Fixed name clashes between local variables and pattern variables in `with`
   clauses inside local blocks (#2983).
+* Fixed implicit bindings in local definitions (#2521).
 
 ### Building/Packaging changes
 
