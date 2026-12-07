@@ -121,9 +121,21 @@ parameters {auto c : Ref Ctxt Defs}
           let True = boundSafe c -- that we should expand
                 | _ => pure Nothing
           tm <- if all
-                   then normaliseAll env tm
+                   then do tm' <- normaliseAll env tm
+                           -- Return the original term on no pattern progress to prevent
+                           -- showing residual cases in error output
+                           let False = mkPatPUnmatchable tm'
+                                 | _ => pure tm
+                           pure tm'
                    else normalise env tm
           pure (Just tm)
+       where
+         -- The sign of no pattern normalisation progress is the term is recognized by
+         -- Core.Case.CaseBuilder.mkPat as PUnmatchable
+         -- Up to now for every Case term mkPat returns PUnmatchable.
+         mkPatPUnmatchable : Term a -> Bool
+         mkPatPUnmatchable (Case {}) = True
+         mkPatPUnmatchable _ = False
 
   export
   etaContract : {vars : _} -> Term vars -> Core (Term vars)
