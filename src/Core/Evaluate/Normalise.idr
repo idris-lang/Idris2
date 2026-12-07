@@ -245,6 +245,12 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
   tryAlt {vars} locs env (VTCon _ n a sp) (ConCase _ n' _ cscope) stuck
       = if n == n' then Just (evalCaseScope locs env (cast sp) cscope stuck)
            else Nothing
+  tryAlt {vars} locs env (VPrimVal _ (PrT t)) (ConCase _ n _ cscope) stuck
+      = if isConstantType n == Just t
+           then Just (evalCaseScope {vars} locs env [] cscope stuck)
+           else Nothing
+  tryAlt {vars} locs env (VType _ _) (ConCase _ (UN (Basic "Type")) _ cscope) stuck
+      = Just (evalCaseScope {vars} locs env [] cscope stuck)
   tryAlt {vars} locs env (VBind pfc x (Pi fc' r e aty) scty)
          (ConCase _ (UN (Basic "->")) _ cscope) stuck
       = Just (evalCaseScope {vars} locs env

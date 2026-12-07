@@ -114,6 +114,12 @@ expand' mode@Full v@(VCase fc t r sc ty alts)
       if n == n' then do
           pure $ Just !(caseScope (map value sp) args scoped)
         else pure Nothing
+    tryAlt (VPrimVal _ (PrT t)) (VConCase _ n _ args scoped) =
+      if isConstantType n == Just t
+         then pure $ Just !(caseScope [<] args scoped)
+         else pure Nothing
+    tryAlt (VType _ _) (VConCase _ (UN (Basic "Type")) _ args scoped) =
+      pure $ Just !(caseScope [<] args scoped)
     tryAlt (VBind pfc x (Pi fc' r e aty) scty)
            (VConCase _ (UN (Basic "->")) _ args scoped) =
       pure $ Just !(caseScope [< pure aty
