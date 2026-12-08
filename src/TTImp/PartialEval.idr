@@ -403,7 +403,7 @@ specialise {vars} fc env gdef fn stk
         defs <- get Ctxt
         sargs <- for sargs $ traversePair $ traverseArgMode $ \ tm =>
                    normalise defs Env.empty tm
-        let nhash = hash !(traverse toFullNames $ mapMaybe getStatic $ map snd sargs)
+        let nhash = hash !(toFullNames $ mapMaybe getStatic $ map snd sargs)
                        `hashWithSalt` fnfull -- add function name to hash to avoid namespace clashes
         let pename = NS partialEvalNS
                      (UN $ Basic ("PE_" ++ nameRoot fnfull ++ "_" ++ asHex (cast nhash)))

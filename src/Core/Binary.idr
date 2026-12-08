@@ -59,21 +59,6 @@ record TTCFile extra where
   foreignExports : List (Name, (List (String, String)))
   extraData : extra
 
-HasNames a => HasNames (List a) where
-  full c ns = full_aux c [] ns
-    where full_aux : Context -> List a -> List a -> Core (List a)
-          full_aux c res [] = pure (reverse res)
-          full_aux c res (n :: ns) = full_aux c (!(full c n):: res) ns
-
-
-  resolved c ns = resolved_aux c [] ns
-    where resolved_aux : Context -> List a -> List a -> Core (List a)
-          resolved_aux c res [] = pure (reverse res)
-          resolved_aux c res (n :: ns) = resolved_aux c (!(resolved c n) :: res) ns
-HasNames (Int, FC, Name) where
-  full c (i, fc, n) = pure (i, fc, !(full c n))
-  resolved c (i, fc, n) = pure (i, fc, !(resolved c n))
-
 HasNames (Name, Bool) where
   full c (n, b) = pure (!(full c n), b)
   resolved c (n, b) = pure (!(resolved c n), b)
@@ -82,13 +67,9 @@ HasNames (Name, List a) where
   full c (n, b) = pure (!(full c n), b)
   resolved c (n, b) = pure (!(resolved c n), b)
 
-HasNames (Name, Transform) where
+[Transform] HasNames (Name, Transform) where
   full c (n, b) = pure (!(full c n), !(full c b))
   resolved c (n, b) = pure (!(resolved c n), !(resolved c b))
-
-HasNames (Name, Name, Bool) where
-  full c (n1, n2, b) = pure (!(full c n1), !(full c n2), b)
-  resolved c (n1, n2, b) = pure (!(resolved c n1), !(resolved c n2), b)
 
 HasNames e => HasNames (TTCFile e) where
   full gam (MkTTCFile version totalReq sourceHash ifaceHash iHashes incData
@@ -100,8 +81,8 @@ HasNames e => HasNames (TTCFile e) where
                       fexp extra)
       = pure $ MkTTCFile version totalReq sourceHash ifaceHash iHashes incData
                          context userHoles
-                         !(traverse (full gam) autoHints)
-                         !(traverse (full gam) typeHints)
+                         !(full gam autoHints)
+                         !(full gam typeHints)
                          imported nextVar currentNS nestedNS
                          !(fullPair gam pairnames)
                          !(fullRW gam rewritenames)
@@ -109,7 +90,7 @@ HasNames e => HasNames (TTCFile e) where
                          (SortedSet.fromList !(traverse fullForeign $ Prelude.toList foreignImpl))
                          !(full gam namedirectives)
                          cgdirectives
-                         !(full gam trans)
+                         !(traverse (full @{Transform} gam) trans)
                          !(full gam fexp)
                          !(full gam extra)
     where
@@ -148,8 +129,8 @@ HasNames e => HasNames (TTCFile e) where
                       fexp extra)
       = pure $ MkTTCFile version totalReq sourceHash ifaceHash iHashes incData
                          context userHoles
-                         !(traverse (resolved gam) autoHints)
-                         !(traverse (resolved gam) typeHints)
+                         !(resolved gam autoHints)
+                         !(resolved gam typeHints)
                          imported nextVar currentNS nestedNS
                          !(resolvedPair gam pairnames)
                          !(resolvedRW gam rewritenames)
@@ -157,7 +138,7 @@ HasNames e => HasNames (TTCFile e) where
                          (SortedSet.fromList !(traverse resolvedForeign $ Prelude.toList foreignImpl))
                          !(resolved gam namedirectives)
                          cgdirectives
-                         !(resolved gam trans)
+                         !(traverse (resolved @{Transform} gam) trans)
                          !(resolved gam fexp)
                          !(resolved gam extra)
     where
@@ -422,19 +403,7 @@ updateCGDirectives cgs = update Ctxt { cgdirectives $= union cgs }
 export
 updateTransforms : {auto c : Ref Ctxt Defs} ->
                    List (Name, Transform) -> Core ()
-updateTransforms [] = pure ()
-updateTransforms ((n, t) :: ts)
-    = do addT !(toResolvedNames n) !(toResolvedNames t)
-         updateTransforms ts
-  where
-    addT : Name -> Transform -> Core ()
-    addT n t
-        = do defs <- get Ctxt
-             case lookup n (transforms defs) of
-                  Nothing =>
-                     put Ctxt ({ transforms $= insert n [t] } defs)
-                  Just ts =>
-                     put Ctxt ({ transforms $= insert n (t :: ts) } defs)
+updateTransforms ts = update Ctxt { pendingTransforms $= (++ ts) }
 
 export
 updateFExports : {auto c : Ref Ctxt Defs} ->

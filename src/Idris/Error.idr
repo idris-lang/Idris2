@@ -453,7 +453,7 @@ perrorRaw (AmbiguousSearch fc env tgt ts)
                   ]
 perrorRaw (AmbiguityTooDeep fc n ns)
     = pure $ errorDesc (reflow "Maximum ambiguity depth exceeded in" <++> code (pretty0 !(getFullName n))
-        <+> colon) <+> line <+> concatWith (surround " --> ") (pretty0 <$> !(traverse getFullName ns))
+        <+> colon) <+> line <+> concatWith (surround " --> ") (pretty0 <$> !(toFullNames ns))
         <++> line <+> !(ploc fc)
         <+> line <+> reflow "Suggestion: the default ambiguity depth limit is 3, the" <++> code "%ambiguity_depth"
         <++> reflow "pragma can be used to extend this limit, but beware compilation times can be severely impacted."

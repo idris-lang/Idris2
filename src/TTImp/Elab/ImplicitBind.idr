@@ -337,8 +337,10 @@ getToBind {vars} fc elabmode impmode env excepts
          let hnames = map fst res
          -- Return then in dependency order
          let res' = depSort hnames res
-         log "elab.implicits" 10 $ "Bound names: " ++ show res
-         log "elab.implicits" 10 $ "Sorted: " ++ show res'
+         logC "elab.implicits" 10 $ do
+           pure $ "Bound names: " ++ show !(toFullNames res)
+         logC "elab.implicits" 10 $ do
+           pure $ "Sorted: " ++ show !(toFullNames res')
          pure res'
   where
     normBindingTy : Defs -> ImplBinding vars -> Core (ImplBinding vars)
@@ -449,7 +451,8 @@ checkBindVar rig elabinfo nest env fc nm topexp
                    case implicitMode elabinfo of
                         PI _ => setInvertible fc n
                         _ => pure ()
-                   log "elab.implicits" 5 $ "Added Bound implicit " ++ show (n, (rig, tm, exp, bty))
+                   logC "elab.implicits" 5 $ do
+                     pure $ "Added Bound implicit " ++ show (n, (rig, tm, !(toFullNames exp), !(toFullNames bty)))
                    update EST { boundNames $= ((n, NameBinding fc rig Explicit tm exp) ::),
                                 toBind $= ((n, NameBinding fc rig Explicit tm bty) :: ) }
 

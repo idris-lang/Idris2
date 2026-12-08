@@ -35,8 +35,14 @@ conflictMatch ((x, tm) :: ms) = conflictArgs x tm ms || conflictMatch ms
     clash (PrimVal {}) (Ref _ t _) = if isJust (isCon t) then Distinct else Incomparable
     clash (Ref _ t _) (TType {})   = if isJust (isCon t) then Distinct else Incomparable
     clash (TType {}) (Ref _ t _)   = if isJust (isCon t) then Distinct else Incomparable
+    clash (Ref _ t _) (Bind _ _ (Pi {}) _) = if isJust (isCon t) then Distinct else Incomparable
+    clash (Bind _ _ (Pi {}) _) (Ref _ t _) = if isJust (isCon t) then Distinct else Incomparable
     clash (TType {}) (PrimVal {})  = Distinct
     clash (PrimVal {}) (TType {})  = Distinct
+    clash (Bind _ _ (Pi {}) _) (PrimVal {}) = Distinct
+    clash (PrimVal {}) (Bind _ _ (Pi {}) _) = Distinct
+    clash (TType {}) (Bind _ _ (Pi {}) _) = Distinct
+    clash (Bind _ _ (Pi {}) _) (TType {}) = Distinct
     clash _ _ = Incomparable
 
     findN : Nat -> Term vars -> Bool
@@ -344,7 +350,7 @@ getMissing fc n ty ctree
         pats <- for pats $ trimArgs defs [<] !(nf defs Env.empty ty)
         unless (null pats) $
           logC "coverage.missing" 20 $ map unlines $
-            for pats $ map show . traverse toFullNames
+            for pats $ map show . toFullNames
         pure (map (apply fc (Ref fc Func n)) pats)
   where
     trimArgs : Defs ->
@@ -366,7 +372,7 @@ getNonCoveringRefs fc n
         Just d <- lookupCtxtExact n (gamma defs)
            | Nothing => undefinedName fc n
         let ds = mapMaybe noAssert (toList (refersTo d))
-        let cases = filter isCase !(traverse toFullNames ds)
+        let cases = filter isCase !(toFullNames ds)
 
         -- Case blocks aren't recursive, so we're safe!
         cbad <- traverse (getNonCoveringRefs fc) cases
@@ -454,7 +460,7 @@ checkMatched erase cs ulhs
                             pure ulhs
                     else pure ulhs
          logC "coverage" 5 $ do
-            cs <- traverse toFullNames cs
+            cs <- toFullNames cs
             pure $ "Against clauses:\n" ++
                    (show $ indent 2 $ vcat $ map (pretty . show) cs)
          tryClauses cs ulhs

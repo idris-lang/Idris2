@@ -27,6 +27,7 @@ import TTImp.Impossible
 import TTImp.PartialEval
 import TTImp.TTImp
 import TTImp.TTImp.Functor
+import TTImp.ProcessDef.Dot
 import TTImp.ProcessType
 import TTImp.Unelab
 import TTImp.WithClause
@@ -42,102 +43,48 @@ import Libraries.Data.List.SizeOf
 
 %default covering
 
-mutual
-  mismatchNF : {auto c : Ref Ctxt Defs} ->
-               {vars : _} ->
-               Defs -> NF vars -> NF vars -> Core Bool
-  mismatchNF defs (NTCon _ xn _ xargs) (NTCon _ yn _ yargs)
-      = if xn /= yn
-           then pure True
-           else anyM (mismatch defs) (zipWith (curry $ mapHom snd) xargs yargs)
-  mismatchNF defs (NDCon _ _ xt _ xargs) (NDCon _ _ yt _ yargs)
-      = if xt /= yt
-           then pure True
-           else anyM (mismatch defs) (zipWith (curry $ mapHom snd) xargs yargs)
-  mismatchNF defs (NPrimVal _ xc) (NPrimVal _ yc) = pure (xc /= yc)
-  mismatchNF defs (NDelayed _ _ x) (NDelayed _ _ y) = mismatchNF defs x y
-  mismatchNF defs (NDelay _ _ _ x) (NDelay _ _ _ y)
-      = mismatchNF defs !(evalClosure defs x) !(evalClosure defs y)
-
-  -- NPrimVal is apart from NDCon, NTCon, NBind, and NType
-  mismatchNF defs (NPrimVal {}) (NDCon {}) = pure True
-  mismatchNF defs (NDCon {}) (NPrimVal {}) = pure True
-  mismatchNF defs (NPrimVal {}) (NBind {}) = pure True
-  mismatchNF defs (NBind {}) (NPrimVal {}) = pure True
-  mismatchNF defs (NPrimVal {}) (NTCon {}) = pure True
-  mismatchNF defs (NTCon {}) (NPrimVal {}) = pure True
-  mismatchNF defs (NPrimVal {}) (NType {}) = pure True
-  mismatchNF defs (NType {}) (NPrimVal {}) = pure True
-
--- NTCon is apart from NBind, and NType
-  mismatchNF defs (NTCon {}) (NBind {}) = pure True
-  mismatchNF defs (NBind {}) (NTCon {}) = pure True
-  mismatchNF defs (NTCon {}) (NType {}) = pure True
-  mismatchNF defs (NType {}) (NTCon {}) = pure True
-
--- NBind is apart from NType
-  mismatchNF defs (NBind {}) (NType {}) = pure True
-  mismatchNF defs (NType {}) (NBind {}) = pure True
-
-  mismatchNF _ _ _ = pure False
-
-  mismatch : {auto c : Ref Ctxt Defs} ->
-             {vars : _} ->
-             Defs -> (Closure vars, Closure vars) -> Core Bool
-  mismatch defs (x, y)
-      = mismatchNF defs !(evalClosure defs x) !(evalClosure defs y)
-
 -- If the terms have the same type constructor at the head, and one of
 -- the argument positions has different constructors at its head, then this
 -- is an impossible case, so return True
 export
 impossibleOK : {auto c : Ref Ctxt Defs} ->
                {vars : _} ->
-               Defs -> NF vars -> NF vars -> Core Bool
-impossibleOK defs (NTCon _ xn xa xargs) (NTCon _ yn ya yargs)
-    = if xn /= yn
-         then pure True
-         else anyM (mismatch defs) (zipWith (curry $ mapHom snd) xargs yargs)
--- If it's a data constructor, any mismatch will do
-impossibleOK defs (NDCon _ _ xt _ xargs) (NDCon _ _ yt _ yargs)
-    = if xt /= yt
-         then pure True
-         else anyM (mismatch defs) (zipWith (curry $ mapHom snd) xargs yargs)
-impossibleOK defs (NPrimVal _ x) (NPrimVal _ y) = pure (x /= y)
+               Defs -> NF vars -> NF vars -> Bool
+impossibleOK defs (NTCon _ xn _ _) (NTCon _ yn _ _) = xn /= yn
+impossibleOK defs (NDCon _ _ xt _ _) (NDCon _ _ yt _ _) = xt /= yt
+impossibleOK defs (NPrimVal _ x) (NPrimVal _ y) = x /= y
 
 -- NPrimVal is apart from NDCon, NTCon, NBind, and NType
-impossibleOK defs (NPrimVal {}) (NDCon {}) = pure True
-impossibleOK defs (NDCon {}) (NPrimVal {}) = pure True
-impossibleOK defs (NPrimVal {}) (NBind {}) = pure True
-impossibleOK defs (NBind {}) (NPrimVal {}) = pure True
-impossibleOK defs (NPrimVal {}) (NTCon {}) = pure True
-impossibleOK defs (NTCon {}) (NPrimVal {}) = pure True
-impossibleOK defs (NPrimVal {}) (NType {}) = pure True
-impossibleOK defs (NType {}) (NPrimVal {}) = pure True
+impossibleOK defs (NPrimVal {}) (NDCon {}) = True
+impossibleOK defs (NDCon {}) (NPrimVal {}) = True
+impossibleOK defs (NPrimVal {}) (NBind {}) = True
+impossibleOK defs (NBind {}) (NPrimVal {}) = True
+impossibleOK defs (NPrimVal {}) (NTCon {}) = True
+impossibleOK defs (NTCon {}) (NPrimVal {}) = True
+impossibleOK defs (NPrimVal {}) (NType {}) = True
+impossibleOK defs (NType {}) (NPrimVal {}) = True
 
 -- NTCon is apart from NBind, and NType
-impossibleOK defs (NTCon {}) (NBind {}) = pure True
-impossibleOK defs (NBind {}) (NTCon {}) = pure True
-impossibleOK defs (NTCon {}) (NType {}) = pure True
-impossibleOK defs (NType {}) (NTCon {}) = pure True
+impossibleOK defs (NTCon {}) (NBind {}) = True
+impossibleOK defs (NBind {}) (NTCon {}) = True
+impossibleOK defs (NTCon {}) (NType {}) = True
+impossibleOK defs (NType {}) (NTCon {}) = True
 
 -- NBind is apart from NType
-impossibleOK defs (NBind {}) (NType {}) = pure True
-impossibleOK defs (NType {}) (NBind {}) = pure True
+impossibleOK defs (NBind {}) (NType {}) = True
+impossibleOK defs (NType {}) (NBind {}) = True
 
-impossibleOK defs x y = pure False
+impossibleOK defs x y = False
 
 export
 impossibleErrOK : {auto c : Ref Ctxt Defs} ->
                   Defs -> Error -> Core Bool
 impossibleErrOK defs (CantConvert fc gam env l r)
     = do let defs = { gamma := gam } defs
-         impossibleOK defs !(nf defs env l)
-                           !(nf defs env r)
+         impossibleOK defs <$> nf defs env l <*> nf defs env r
 impossibleErrOK defs (CantSolveEq fc gam env l r)
     = do let defs = { gamma := gam } defs
-         impossibleOK defs !(nf defs env l)
-                           !(nf defs env r)
+         impossibleOK defs <$> nf defs env l <*> nf defs env r
 impossibleErrOK defs (CyclicMeta {}) = pure True
 impossibleErrOK defs (AllFailed errs)
     = allM (impossibleErrOK defs) (map snd errs)
@@ -285,7 +232,7 @@ checkLHS : {vars : _} ->
            {auto u : Ref UST UState} ->
            {auto s : Ref Syn SyntaxInfo} ->
            {auto o : Ref ROpts REPLOpts} ->
-           Bool -> -- in transform
+           (trans : Bool) -> -- in transform
            (mult : RigCount) ->
            Int -> List ElabOpt -> NestedNames vars -> Env Term vars ->
            FC -> RawImp ->
@@ -311,7 +258,8 @@ checkLHS {vars} trans mult n opts nest env fc lhs_in
                    then pure lhs_bound
                    else implicitsAs n defs vars lhs_bound
 
-         logC "declare.def.lhs" 5 $ do pure $ "Checking LHS of " ++ show !(getFullName (Resolved n))
+         fullname <- getFullName (Resolved n)
+         log "declare.def.lhs" 5 $ "Checking LHS of " ++ show fullname
 -- todo: add Pretty RawImp instance
 --         logC "declare.def.lhs" 5 $ do pure $ show $ indent {ann = ()} 2 $ pretty lhs
          log "declare.def.lhs" 10 $ show lhs
@@ -320,7 +268,7 @@ checkLHS {vars} trans mult n opts nest env fc lhs_in
                           then InTransform
                           else InLHS mult
          (lhstm, lhstyg) <-
-             wrapErrorC opts (InLHS fc !(getFullName (Resolved n))) $
+             wrapErrorC opts (InLHS fc fullname) $
                      elabTerm n lhsMode opts nest env
                                 (IBindHere fc PATTERN lhs) Nothing
          logTerm "declare.def.lhs" 5 "Checked LHS term" lhstm
@@ -336,6 +284,7 @@ checkLHS {vars} trans mult n opts nest env fc lhs_in
          lhsty <- normaliseHoles defs env lhsty
          linvars_in <- findLinear True 0 linear lhstm
          logTerm "declare.def.lhs" 10 "Checked LHS term after normalise" lhstm
+
          log "declare.def.lhs" 5 $ "Linearity of names in " ++ show n ++ ": " ++
                  show linvars_in
 
@@ -347,8 +296,18 @@ checkLHS {vars} trans mult n opts nest env fc lhs_in
          logTerm "declare.def.lhs" 5 "LHS type" lhsty_lin
          setHoleLHS (bindEnv fc env lhstm_lin)
 
-         ext <- extendEnv env Refl nest lhstm_lin lhsty_lin
-         pure (lhs, ext)
+         (vars' ** (sub', env', nest', lhstm', lhsty')) <-
+           extendEnv env Refl nest lhstm_lin lhsty_lin
+         logTerm "declare.def.lhs" 3 "LHS term after extension" lhstm'
+
+         lhstm' <- if trans || not (isErased mult)
+                      then pure lhstm'
+                      else do res <- wrapErrorC opts (InLHS fc fullname) $
+                                       dotInferred defs (thinNestedNames nest sub') env' True lhs lhstm'
+                              logTerm "declare.def.lhs" 3 "LHS term after dotting" res
+                              pure res
+
+         pure (lhs, (vars' ** (sub', env', nest', lhstm', lhsty')))
 
 -- Return whether any of the pattern variables are in a trivially empty
 -- type, where trivally empty means one of:
@@ -394,6 +353,9 @@ checkClause mult vis totreq hashit n opts nest env (ImpossibleClause fc lhs)
                setUnboundImplicits True
                (_, lhs) <- bindNames False lhs_raw
                setUnboundImplicits autoimp
+
+               -- Add `{}` to the lhs for bind all arguments
+               let lhs = INamedApp fc lhs (UN Underscore) (Implicit fc True)
 
                log "declare.def.clause.impossible" 5 $ "Checking " ++ show lhs
                logEnv "declare.def.clause.impossible" 5 "In env" env
@@ -1050,7 +1012,7 @@ processDef opts nest env fc n_in cs_in
         = do covcs' <- traverse getClause cs -- Make stand in LHS for impossible clauses
              log "declare.def" 5 $ unlines
                $ "Using clauses :"
-               :: map (("  " ++) . show) !(traverse toFullNames covcs')
+               :: map (("  " ++) . show) !(toFullNames covcs')
              let covcs = mapMaybe id covcs'
              (_ ** (ctree, _)) <-
                  getPMDef fc (CompileTime mult) (Resolved n) ty covcs
@@ -1060,7 +1022,7 @@ processDef opts nest env fc n_in cs_in
                                     pure []
                             else getMissing fc (Resolved n) ty ctree
              logC "declare.def" 3 $
-                     do mc <- traverse toFullNames missCase
+                     do mc <- toFullNames missCase
                         pure ("Initially missing in " ++
                                  show !(getFullName (Resolved n)) ++ ":\n" ++
                                 showSep "\n" (map show mc))

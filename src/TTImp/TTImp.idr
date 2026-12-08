@@ -34,6 +34,12 @@ Weaken NestedNames where
       wknName (n, (mn, vars, rep))
           = (n, (mn, map (weakenNs s) vars, \fc, nt => weakenNs s (rep fc nt)))
 
+export
+thinNestedNames : Thinnable NestedNames
+thinNestedNames (MkNested ns) sub
+    = MkNested $ ns <&> \(n, nm, vars, rep) =>
+        (n, nm, flip thin sub <$> vars, flip thin sub .: rep)
+
 -- replace nested name with full name
 export
 mapNestedName : NestedNames vars -> Name -> Name
@@ -707,10 +713,10 @@ implicitsAs n defs ns tm
             Just ty =>
                do ty' <- nf defs Env.empty ty
                   implicits <- findImps is es ns ty'
-                  log "declare.def.lhs.implicits" 30 $
-                    "\n  In the type of " ++ show n ++ ": " ++ show ty ++
-                    "\n  Using locals: " ++ show ns ++
-                    "\n  Found implicits: " ++ show implicits
+                  logC "declare.def.lhs.implicits" 30 $ do
+                    pure $ "\n  In the type of " ++ show !(getFullName (Resolved n)) ++ ": " ++ show !(toFullNames ty) ++
+                           "\n  Using locals: " ++ show ns ++
+                           "\n  Found implicits: " ++ show implicits
                   pure $ impAs (virtualiseFC loc) implicits (IVar loc nm)
       where
         -- If there's an @{c} in the list of given implicits, that's the next
