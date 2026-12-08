@@ -7,8 +7,12 @@
     flake = false;
   };
   inputs.nixpkgs.url = "github:NixOS/nixpkgs";
+  inputs.flake-compat = {
+    url = "github:NixOS/flake-compat";
+    flake = false;
+  };
 
-  outputs = { self, nixpkgs, flake-utils, idris-emacs-src }:
+  outputs = { self, nixpkgs, flake-utils, idris-emacs-src, ... }:
     let
       idris2Version = "0.8.0";
       lib = import ./nix/lib.nix;
