@@ -460,24 +460,31 @@
   '()))
 
 (define (blodwen-channel-get-with-timeout ty chan timeout)
-  ;; timeout is in milliseconds, convert to nanoseconds
-  (let* ([timeout-ns (* timeout 1000000)]
+  ;; timeout is in milliseconds.
+  ;; The deadline is checked against (real-time), the real elapsed time in
+  ;; milliseconds: a requested sleep usually lasts much longer than sleep-ns,
+  ;; so summing the requested sleeps would make the timeout several times too
+  ;; long. (real-time) does not allocate, so polling cannot trigger a garbage
+  ;; collection, which would stall this thread for as long as another thread
+  ;; is blocked in a foreign call (e.g. usleep).
+  (let* ([deadline (+ (real-time) timeout)]
          [sleep-ns 10000] ; 10 us step
          [sleep-time (make-time 'time-duration (mod sleep-ns 1000000000)
                                                 (div sleep-ns 1000000000))])
-    (let loop ([elapsed 0])
+    (let loop ()
       (if (mutex-acquire (channel-read-mut chan) #f)
           (let* ([val-box  (channel-val-box chan)]
                  [the-val  (unbox val-box)])
             (if (null? the-val)
-                (if (>= elapsed timeout-ns)
+                ;; real-time has 1 ms resolution: > ensures a full timeout
+                (if (> (real-time) deadline)
                     (begin
                       (mutex-release (channel-read-mut chan))
                       '())
                     (begin
                       (mutex-release (channel-read-mut chan))
                       (sleep sleep-time)
-                      (loop (+ elapsed sleep-ns))))
+                      (loop)))
                 (let* ([read-box (channel-read-box chan)]
                        [read-cv  (channel-read-cv chan)])
                   (set-box! val-box '())
@@ -487,7 +494,7 @@
                   (box the-val))))
           (begin
             (sleep sleep-time)
-            (loop (+ elapsed sleep-ns)))))))
+            (loop))))))
 
 ;; Mutex
 
@@ -537,6 +544,18 @@
   (let ((sec (div s 1000000))
         (micro (mod s 1000000)))
        (sleep (make-time 'time-duration (* 1000 micro) sec))))
+
+;; Chez's own `sleep` and `system` deactivate the calling thread while they
+;; wait, so other threads can still collect garbage. A plain C foreign call
+;; that blocks makes every other thread wait at its next collection until the
+;; call returns.
+;; The result matches `idris2_system`: the exit status, or -1 if the command
+;; did not exit normally (Chez reports a signal as its negated number).
+(define (blodwen-system cmd)
+  (let ([status (guard (e [#t -1]) (system cmd))])
+    (if (and (< status 0) (not (string=? (blodwen-os) "windows")))
+        -1
+        status)))
 
 (define (blodwen-clock-time-utc) (current-time 'time-utc))
 (define (blodwen-clock-time-monotonic) (current-time 'time-monotonic))

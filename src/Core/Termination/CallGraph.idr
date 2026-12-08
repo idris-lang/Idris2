@@ -305,7 +305,7 @@ mutual
                        rhs <- toFullNames rhs
                        pure $ "    " ++ show lhs ++ " => " ++ show rhs
               new <- for pdefs' $ \ (_ ** (_, lhs, rhs)) => do
-                       lhs <- traverse toFullNames lhs
+                       lhs <- toFullNames lhs
                        rhs <- toFullNames rhs
                        pure $ "    " ++ show lhs ++ " => " ++ show rhs
               pure $ unlines $ "Updated" :: old ++ "  to:" :: new
@@ -394,7 +394,7 @@ mutual
                Core (List SCCall)
   findInCase defs g (_ ** (env, pats, tm))
      = do logC "totality" 10 $
-                   do ps <- traverse toFullNames pats
+                   do ps <- toFullNames pats
                       pure ("Looking in case args " ++ show ps)
           logTermNF "totality" 10 "        =" env tm
           rhs <- normaliseOpts tcOnly defs env tm

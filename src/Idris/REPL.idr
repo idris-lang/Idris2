@@ -88,13 +88,13 @@ showInfo (n, idx, d)
          whenJust (compexpr d) $ \ expr =>
            coreLift_ $ putStrLn ("Compiled: " ++ show expr)
          coreLift_ $ putStrLn ("Refers to: " ++
-                               show !(traverse getFullName (keys (refersTo d))))
+                               show !(toFullNames (keys (refersTo d))))
          coreLift_ $ putStrLn ("Refers to (runtime): " ++
-                               show !(traverse getFullName (keys (refersToRuntime d))))
+                               show !(toFullNames (keys (refersToRuntime d))))
          coreLift_ $ putStrLn ("Flags: " ++ show (flags d))
          when (not (isNil (sizeChange d))) $
             let scinfo = map (\s => show (fnCall s) ++ ": " ++
-                                    show (fnArgs s)) !(traverse toFullNames (sizeChange d)) in
+                                    show (fnArgs s)) !(toFullNames (sizeChange d)) in
                 coreLift_ $ putStrLn $
                         "Size change: " ++ showSep ", " scinfo
 
@@ -104,9 +104,9 @@ prettyInfo : {auto c : Ref Ctxt Defs} ->
 prettyInfo (n, idx, d)
     = do let nm = fullname d
          def <- toFullNames (definition d)
-         referCT <- traverse getFullName (keys (refersTo d))
-         referRT <- traverse getFullName (keys (refersToRuntime d))
-         schanges <- traverse toFullNames $ sizeChange d
+         referCT <- toFullNames (keys (refersTo d))
+         referRT <- toFullNames (keys (refersToRuntime d))
+         schanges <- toFullNames $ sizeChange d
          pp <- getPPrint
          setPPrint ({ showMachineNames := True } pp)
          def <- Resugared.prettyDef def
@@ -1004,7 +1004,7 @@ process (Missing n)
                                                     do tms <- traverse (displayPatTerm defs) cs
                                                        pure $ CasesMissing fn tms
                                                  NonCoveringCall ns_in =>
-                                                   do ns <- traverse getFullName ns_in
+                                                   do ns <- toFullNames ns_in
                                                       pure $ CallsNonCovering fn ns
                                                  _ => pure $ AllCasesCovered fn)
                                (map fst ts)

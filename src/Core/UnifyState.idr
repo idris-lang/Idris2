@@ -590,8 +590,8 @@ checkValidHole base (idx, (fc, n))
                                 ynf <- quote empty env y
                                 throw (CantSolveEq fc (gamma defs) env xnf ynf)
                           _ => pure ()
-              _ => traverse_ checkRef !(traverse getFullName
-                                        ((keys (getRefs (Resolved (-1)) (type gdef)))))
+              _ => traverse_ checkRef !(toFullNames
+                                        (keys (getRefs (Resolved (-1)) (type gdef))))
   where
     checkRef : Name -> Core ()
     checkRef (PV n f)
@@ -653,7 +653,7 @@ dumpHole s n hole
                        "!" ++ show !(getFullName (Resolved hole)) ++ " : "
                            ++ show !(toFullNames !(normaliseHoles defs Env.empty ty))
                        ++ "\n\t  = "
-                           ++ show !(normaliseHoles defs Env.empty tm)
+                           ++ show !(toFullNames !(normaliseHoles defs Env.empty tm))
                            ++ "\n\twhen"
                      traverse_ dumpConstraint constraints
              (Hole _ p, ty) =>

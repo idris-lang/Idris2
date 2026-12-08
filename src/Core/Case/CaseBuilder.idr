@@ -342,9 +342,14 @@ clauseType phase (MkPatClause pvars (MkInfo arg _ ty :: rest) pid rhs)
              then Nothing
              else splitCon a xs
     getClauseType phase (PAs _ _ p) t = getClauseType phase p t
-    getClauseType phase l (Known r t) = if isErased r
-      then Nothing
-      else clauseType' l
+    getClauseType (CompileTime cr) l (Known r t)
+        = if isErased r && not (isErased cr)
+             then Nothing
+             else clauseType' l
+    getClauseType phase l (Known r t)
+        = if isErased r
+             then Nothing
+             else clauseType' l
     getClauseType phase l _ = clauseType' l
 
 partition : {a, as, vars : _} ->
@@ -1083,7 +1088,7 @@ patCompile fc fn phase ty (p :: ps)
          pats <- mkPatClausesFrom 0 ns (p :: ps)
          -- low verbosity level: pretty print fully resolved names
          logC "compile.casetree" 5 $ do
-           pats <- traverse toFullNames $ forget pats
+           pats <- toFullNames $ forget pats
            pure $ "Pattern clauses:\n"
                 ++ show (indent 2 $ vcat $ pretty <$> pats)
          -- higher verbosity: dump the raw data structure

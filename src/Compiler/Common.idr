@@ -182,7 +182,7 @@ getAllDesc (n@(Resolved i) :: rest) arr defs
                  if multiplicity def /= erased
                     then do coreLift_ $ writeArray arr i (i, bin)
                             let refs = refersToRuntime def
-                            refs' <- traverse toResolvedNames (keys refs)
+                            refs' <- toResolvedNames (keys refs)
                             getAllDesc (refs' ++ rest) arr defs
                     else do log "compile.execute" 20
                                $ "Dropping " ++ show n ++ " because it's erased"
@@ -310,7 +310,7 @@ getCompileDataWith exports doLazyAnnots phase_in tm_in
          log "compile.execute" 70 $
            "Found names: " ++ concat (intersperse ", " $ map show $ ns)
          tm <- toFullNames tm_in
-         natHackNames' <- traverse toResolvedNames natHackNames
+         natHackNames' <- toResolvedNames natHackNames
          -- make an array of Bools to hold which names we've found (quicker
          -- to check than a NameMap!)
          asize <- getNextEntry
@@ -321,7 +321,7 @@ getCompileDataWith exports doLazyAnnots phase_in tm_in
 
          let entries = catMaybes !(coreLift (toList arr))
          let allNs = map (Resolved . fst) entries
-         cns <- traverse toFullNames allNs
+         cns <- toFullNames allNs
          log "compile.execute" 30 $
            "All names: " ++ concat (intersperse ", " $ map show $ zip allNs cns)
 
@@ -431,7 +431,7 @@ getIncCompileData doLazyAnnots phase
          -- Compile all the names in 'toIR', since those are the ones defined
          -- in the current source file
          let ns = keys (toIR defs)
-         cns <- traverse toFullNames ns
+         cns <- toFullNames ns
          rcns <- filterM nonErased cns
          cseDefs <- catMaybes <$> traverse compDef rcns
 

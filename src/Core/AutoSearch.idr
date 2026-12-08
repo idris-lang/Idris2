@@ -555,7 +555,7 @@ searchType {vars} fc rigc defaults trying depth def checkdets top env target
     tryGroups merr nty ((ambigok, g) :: gs)
         = tryUnifyUnambig'
              (do logC "auto" 5
-                        (do gn <- traverse getFullName g
+                        (do gn <- toFullNames g
                             pure ("Search: Trying " ++ show (length gn) ++
                                            " names " ++ show gn))
                  logNF "auto" 5 "For target" env nty

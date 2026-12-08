@@ -413,20 +413,59 @@ HasNames Name where
            pure (Resolved i)
 
 export
-HasNames UConstraint where
-  full gam (ULT x y)
-      = do x' <- full gam x; y' <- full gam y
-           pure (ULT x' y')
-  full gam (ULE x y)
-      = do x' <- full gam x; y' <- full gam y
-           pure (ULE x' y')
+HasNames a => HasNames (List a) where
+  full gam = traverse (full gam)
+  resolved gam = traverse (resolved gam)
 
-  resolved gam (ULT x y)
-      = do x' <- resolved gam x; y' <- resolved gam y
-           pure (ULT x' y')
-  resolved gam (ULE x y)
-      = do x' <- resolved gam x; y' <- resolved gam y
-           pure (ULE x' y')
+export
+HasNames a => HasNames (List1 a) where
+  full gam = traverseList1 (full gam)
+  resolved gam = traverseList1 (resolved gam)
+
+export
+HasNames a => HasNames (Maybe a) where
+  full gam = traverseOpt (full gam)
+  resolved gam = traverseOpt (resolved gam)
+
+export
+HasNames b => HasNames (a, b) where
+  full gam = traversePair (full gam)
+  resolved gam = traversePair (resolved gam)
+
+HasNames (NameMap a) where
+  full gam nmap
+      = insertAll empty (toList nmap)
+    where
+      insertAll : NameMap a -> List (Name, a) -> Core (NameMap a)
+      insertAll ms [] = pure ms
+      insertAll ms ((k, v) :: ns)
+          = insertAll (insert !(full gam k) v ms) ns
+
+  resolved gam nmap
+      = insertAll empty (toList nmap)
+    where
+      insertAll : NameMap a -> List (Name, a) -> Core (NameMap a)
+      insertAll ms [] = pure ms
+      insertAll ms ((k, v) :: ns)
+          = insertAll (insert !(resolved gam k) v ms) ns
+
+export
+HasNames UConstraint where
+  full gam (ULT x y) = [| ULT (full gam x) (full gam y) |]
+  full gam (ULE x y) = [| ULE (full gam x) (full gam y) |]
+
+  resolved gam (ULT x y) = [| ULT (resolved gam x) (resolved gam y) |]
+  resolved gam (ULE x y) = [| ULE (resolved gam x) (resolved gam y) |]
+
+export
+HasNames t => HasNames (PiInfo t) where
+  full gam = traverse (full gam)
+  resolved gam = traverse (resolved gam)
+
+export
+HasNames t => HasNames (Binder t) where
+  full gam = traverse (full gam)
+  resolved gam = traverse (resolved gam)
 
 export
 HasNames (Term vars) where
@@ -440,7 +479,7 @@ HasNames (Term vars) where
              Nothing => Meta fc x i xs
              Just gdef => Meta fc (fullname gdef) i xs
   full gam (Bind fc x b scope)
-      = pure (Bind fc x !(traverse (full gam) b) !(full gam scope))
+      = pure (Bind fc x !(full gam b) !(full gam scope))
   full gam (App fc fn arg)
       = pure (App fc !(full gam fn) !(full gam arg))
   full gam (As fc s p tm)
@@ -469,7 +508,7 @@ HasNames (Term vars) where
                | Nothing => pure (Meta fc x y xs')
            pure (Meta fc x i xs')
   resolved gam (Bind fc x b scope)
-      = pure (Bind fc x !(traverse (resolved gam) b) !(resolved gam scope))
+      = pure (Bind fc x !(resolved gam b) !(resolved gam scope))
   resolved gam (App fc fn arg)
       = pure (App fc !(resolved gam fn) !(resolved gam arg))
   resolved gam (As fc s p tm)
@@ -493,9 +532,9 @@ HasNames Pat where
   full gam (PAs fc n p)
      = [| PAs (pure fc) (full gam n) (full gam p) |]
   full gam (PCon fc n i ar ps)
-     = [| PCon (pure fc) (full gam n) (pure i) (pure ar) (traverse (full gam) ps) |]
+     = [| PCon (pure fc) (full gam n) (pure i) (pure ar) (full gam ps) |]
   full gam (PTyCon fc n ar ps)
-     = [| PTyCon (pure fc) (full gam n) (pure ar) (traverse (full gam) ps) |]
+     = [| PTyCon (pure fc) (full gam n) (pure ar) (full gam ps) |]
   full gam p@(PConst {}) = pure p
   full gam (PArrow fc x p q)
      = [| PArrow (pure fc) (full gam x) (full gam p) (full gam q) |]
@@ -522,7 +561,7 @@ mutual
   export
   HasNames (CaseTree vars) where
     full gam (Case i v ty alts)
-        = pure $ Case i v !(full gam ty) !(traverse (full gam) alts)
+        = pure $ Case i v !(full gam ty) !(full gam alts)
     full gam (STerm i tm)
         = pure $ STerm i !(full gam tm)
     full gam t = pure t
@@ -562,17 +601,15 @@ mutual
 export
 HasNames (Env Term vars) where
   full gam [] = pure Env.empty
-  full gam (b :: bs)
-      = pure $ !(traverse (full gam) b) :: !(full gam bs)
+  full gam (b :: bs) = [| full gam b :: full gam bs |]
 
   resolved gam [] = pure Env.empty
-  resolved gam (b :: bs)
-      = pure $ !(traverse (resolved gam) b) :: !(resolved gam bs)
+  resolved gam (b :: bs) = [| resolved gam b :: resolved gam bs |]
 
 export
 HasNames Clause where
   full gam (MkClause env lhs rhs)
-     = pure $ MkClause !(full gam env) !(full gam lhs) !(full gam rhs)
+     = [| MkClause (full gam env) (full gam lhs) (full gam rhs) |]
 
   resolved gam (MkClause env lhs rhs)
     = [| MkClause (resolved gam env) (resolved gam lhs) (resolved gam rhs) |]
@@ -590,8 +627,7 @@ HasNames Def where
           = pure $ (_ ** (!(full gam env),
                           !(full gam lhs), !(full gam rhs)))
   full gam (TCon a ps ds u ms mcs det)
-      = pure $ TCon a ps ds u !(traverse (full gam) ms)
-                                !(traverseOpt (traverse (full gam)) mcs) det
+      = pure $ TCon a ps ds u !(full gam ms) !(full gam mcs) det
   full gam (BySearch c d def)
       = pure $ BySearch c d !(full gam def)
   full gam (Guess tm b cs)
@@ -608,8 +644,7 @@ HasNames Def where
           = pure $ (_ ** (!(resolved gam env),
                           !(resolved gam lhs), !(resolved gam rhs)))
   resolved gam (TCon a ps ds u ms mcs det)
-      = pure $ TCon a ps ds u !(traverse (resolved gam) ms)
-                                !(traverseOpt (traverse (full gam)) mcs) det
+      = pure $ TCon a ps ds u !(resolved gam ms) !(resolved gam mcs) det
   resolved gam (BySearch c d def)
       = pure $ BySearch c d !(resolved gam def)
   resolved gam (Guess tm b cs)
@@ -641,34 +676,17 @@ StripNamespace GlobalDef where
   trimNS ns def = { definition $= trimNS ns } def
   restoreNS ns def = { definition $= restoreNS ns } def
 
-HasNames (NameMap a) where
-  full gam nmap
-      = insertAll empty (toList nmap)
-    where
-      insertAll : NameMap a -> List (Name, a) -> Core (NameMap a)
-      insertAll ms [] = pure ms
-      insertAll ms ((k, v) :: ns)
-          = insertAll (insert !(full gam k) v ms) ns
-
-  resolved gam nmap
-      = insertAll empty (toList nmap)
-    where
-      insertAll : NameMap a -> List (Name, a) -> Core (NameMap a)
-      insertAll ms [] = pure ms
-      insertAll ms ((k, v) :: ns)
-          = insertAll (insert !(resolved gam k) v ms) ns
-
 export
 HasNames PartialReason where
   full gam NotStrictlyPositive = pure NotStrictlyPositive
-  full gam (BadCall ns) = pure $ BadCall !(traverse (full gam) ns)
-  full gam (BadPath init n) = pure $ BadPath !(traverse (traversePair (full gam)) init) !(full gam n)
-  full gam (RecPath loop) = pure $ RecPath !(traverse (traversePair (full gam)) loop)
+  full gam (BadCall ns) = pure $ BadCall !(full gam ns)
+  full gam (BadPath init n) = pure $ BadPath !(full gam init) !(full gam n)
+  full gam (RecPath loop) = pure $ RecPath !(full gam loop)
 
   resolved gam NotStrictlyPositive = pure NotStrictlyPositive
-  resolved gam (BadCall ns) = pure $ BadCall !(traverse (resolved gam) ns)
-  resolved gam (BadPath init n) = pure $ BadPath !(traverse (traversePair (resolved gam)) init) !(resolved gam n)
-  resolved gam (RecPath loop) = pure $ RecPath !(traverse (traversePair (resolved gam)) loop)
+  resolved gam (BadCall ns) = pure $ BadCall !(resolved gam ns)
+  resolved gam (BadPath init n) = pure $ BadPath !(resolved gam init) !(resolved gam n)
+  resolved gam (RecPath loop) = pure $ RecPath !(resolved gam loop)
 
 export
 HasNames Terminating where
@@ -682,15 +700,15 @@ export
 HasNames Covering where
   full gam IsCovering = pure IsCovering
   full gam (MissingCases ts)
-      = pure $ MissingCases !(traverse (full gam) ts)
+      = pure $ MissingCases !(full gam ts)
   full gam (NonCoveringCall ns)
-      = pure $ NonCoveringCall !(traverse (full gam) ns)
+      = pure $ NonCoveringCall !(full gam ns)
 
   resolved gam IsCovering = pure IsCovering
   resolved gam (MissingCases ts)
-      = pure $ MissingCases !(traverse (resolved gam) ts)
+      = pure $ MissingCases !(resolved gam ts)
   resolved gam (NonCoveringCall ns)
-      = pure $ NonCoveringCall !(traverse (resolved gam) ns)
+      = pure $ NonCoveringCall !(resolved gam ns)
 
 export
 HasNames CaseError where
@@ -718,19 +736,19 @@ HasNames Warning where
   full gam (ParserWarning fc x) = pure (ParserWarning fc x)
   full gam (UnreachableClause fc rho s) = UnreachableClause fc <$> full gam rho <*> full gam s
   full gam (ShadowingGlobalDefs fc xs)
-    = ShadowingGlobalDefs fc <$> traverseList1 (traversePair (traverseList1 (full gam))) xs
+    = ShadowingGlobalDefs fc <$> full gam xs
   full gam (IncompatibleVisibility fc x y n) = IncompatibleVisibility fc x y <$> full gam n
   full gam w@(ShadowingLocalBindings {}) = pure w
-  full gam (Deprecated fc x y) = Deprecated fc x <$> traverseOpt (traversePair (full gam)) y
+  full gam (Deprecated fc x y) = Deprecated fc x <$> full gam y
   full gam (GenericWarn fc x) = pure (GenericWarn fc x)
 
   resolved gam (ParserWarning fc x) = pure (ParserWarning fc x)
   resolved gam (UnreachableClause fc rho s) = UnreachableClause fc <$> resolved gam rho <*> resolved gam s
   resolved gam (ShadowingGlobalDefs fc xs)
-    = ShadowingGlobalDefs fc <$> traverseList1 (traversePair (traverseList1 (resolved gam))) xs
+    = ShadowingGlobalDefs fc <$> resolved gam xs
   resolved gam (IncompatibleVisibility fc x y n) = IncompatibleVisibility fc x y <$> resolved gam n
   resolved gam w@(ShadowingLocalBindings {}) = pure w
-  resolved gam (Deprecated fc x y) = Deprecated fc x <$> traverseOpt (traversePair (resolved gam)) y
+  resolved gam (Deprecated fc x y) = Deprecated fc x <$> resolved gam y
   resolved gam (GenericWarn fc x) = pure (GenericWarn fc x)
 
 export
@@ -759,30 +777,30 @@ HasNames Error where
   full gam (LinearMisuse fc n x y) = LinearMisuse fc <$> full gam n <*> pure x <*> pure y
   full gam (BorrowPartial fc rho s t) = BorrowPartial fc <$> full gam rho <*> full gam s <*> full gam t
   full gam (BorrowPartialType fc rho s) = BorrowPartialType fc <$> full gam rho <*> full gam s
-  full gam (AmbiguousName fc xs) = AmbiguousName fc <$> traverse (full gam) xs
+  full gam (AmbiguousName fc xs) = AmbiguousName fc <$> full gam xs
   full gam (AmbiguousElab fc rho xs)
     = AmbiguousElab fc <$> full gam rho <*> traverse (\ (gam, t) => (gam,) <$> full gam t) xs
   full gam (AmbiguousSearch fc rho s xs)
-    = AmbiguousSearch fc <$> full gam rho <*> full gam s <*> traverse (full gam) xs
-  full gam (AmbiguityTooDeep fc n xs) = AmbiguityTooDeep fc <$> full gam n <*> traverse (full gam) xs
+    = AmbiguousSearch fc <$> full gam rho <*> full gam s <*> full gam xs
+  full gam (AmbiguityTooDeep fc n xs) = AmbiguityTooDeep fc <$> full gam n <*> full gam xs
   full gam (AllFailed xs)
      = map AllFailed $ for xs $ \ (mn, err) =>
-         (,) <$> traverseOpt (full gam) mn <*> full gam err
+         (,) <$> full gam mn <*> full gam err
   full gam (RecordTypeNeeded fc rho) = RecordTypeNeeded fc <$> full gam rho
   full gam (DuplicatedRecordUpdatePath fc xs) = pure (DuplicatedRecordUpdatePath fc xs)
-  full gam (NotRecordField fc x mn) = NotRecordField fc x <$> traverseOpt (full gam) mn
+  full gam (NotRecordField fc x mn) = NotRecordField fc x <$> full gam mn
   full gam (NotRecordType fc n) = NotRecordType fc <$> full gam n
   full gam (IncompatibleFieldUpdate fc xs) = pure (IncompatibleFieldUpdate fc xs)
-  full gam (InvalidArgs fc rho xs s) = InvalidArgs fc <$> full gam rho <*> traverse (full gam) xs <*> full gam s
+  full gam (InvalidArgs fc rho xs s) = InvalidArgs fc <$> full gam rho <*> full gam xs <*> full gam s
   full gam (TryWithImplicits fc rho xs)
     = TryWithImplicits fc <$> full gam rho
        <*> for xs (\ (n, t) => (,) <$> full gam n <*> full gam t)
   full gam (BadUnboundImplicit fc rho n s) = BadUnboundImplicit fc <$> full gam rho <*> full gam n <*> full gam s
   full _ (CantSolveGoal fc gam rho s merr)
-    = CantSolveGoal fc gam <$> full gam rho <*> full gam s <*> traverseOpt (full gam) merr
+    = CantSolveGoal fc gam <$> full gam rho <*> full gam s <*> full gam merr
   full gam (DeterminingArg fc n x rho s)
     = DeterminingArg fc <$> full gam n <*> pure x <*> full gam rho <*> full gam s
-  full gam (UnsolvedHoles xs) = UnsolvedHoles <$> traverse (traversePair (full gam)) xs
+  full gam (UnsolvedHoles xs) = UnsolvedHoles <$> full gam xs
   full gam (CantInferArgType fc rho n n1 s)
     = CantInferArgType fc <$> full gam rho <*> full gam n <*> full gam n1 <*> full gam s
   full gam (SolvedNamedHole fc rho n s) = SolvedNamedHole fc <$> full gam rho <*> full gam n <*> full gam s
@@ -820,7 +838,7 @@ HasNames Error where
   full gam (BadMultiline fc x) = pure (BadMultiline fc x)
   full gam (Timeout x) = pure (Timeout x)
   full gam (FailingDidNotFail fc) = pure (FailingDidNotFail fc)
-  full gam (FailingWrongError fc x err) = FailingWrongError fc x <$> traverseList1 (full gam) err
+  full gam (FailingWrongError fc x err) = FailingWrongError fc x <$> full gam err
   full gam (InType fc n err) = InType fc <$> full gam n <*> full gam err
   full gam (InCon n err) = InCon <$> traverse (full gam) n <*> full gam err
   full gam (InLHS fc n err) = InLHS fc <$> full gam n <*> full gam err
@@ -866,10 +884,10 @@ HasNames Error where
   resolved gam (AmbiguityTooDeep fc n xs) = AmbiguityTooDeep fc <$> resolved gam n <*> traverse (resolved gam) xs
   resolved gam (AllFailed xs)
      = map AllFailed $ for xs $ \ (mn, err) =>
-         (,) <$> traverseOpt (resolved gam) mn <*> resolved gam err
+         (,) <$> resolved gam mn <*> resolved gam err
   resolved gam (RecordTypeNeeded fc rho) = RecordTypeNeeded fc <$> resolved gam rho
   resolved gam (DuplicatedRecordUpdatePath fc xs) = pure (DuplicatedRecordUpdatePath fc xs)
-  resolved gam (NotRecordField fc x mn) = NotRecordField fc x <$> traverseOpt (resolved gam) mn
+  resolved gam (NotRecordField fc x mn) = NotRecordField fc x <$> resolved gam mn
   resolved gam (NotRecordType fc n) = NotRecordType fc <$> resolved gam n
   resolved gam (IncompatibleFieldUpdate fc xs) = pure (IncompatibleFieldUpdate fc xs)
   resolved gam (InvalidArgs fc rho xs s) = InvalidArgs fc <$> resolved gam rho <*> traverse (resolved gam) xs <*> resolved gam s
@@ -878,10 +896,10 @@ HasNames Error where
        <*> for xs (\ (n, t) => (,) <$> resolved gam n <*> resolved gam t)
   resolved gam (BadUnboundImplicit fc rho n s) = BadUnboundImplicit fc <$> resolved gam rho <*> resolved gam n <*> resolved gam s
   resolved _ (CantSolveGoal fc gam rho s merr)
-    = CantSolveGoal fc gam <$> resolved gam rho <*> resolved gam s <*> traverseOpt (resolved gam) merr
+    = CantSolveGoal fc gam <$> resolved gam rho <*> resolved gam s <*> resolved gam merr
   resolved gam (DeterminingArg fc n x rho s)
     = DeterminingArg fc <$> resolved gam n <*> pure x <*> resolved gam rho <*> resolved gam s
-  resolved gam (UnsolvedHoles xs) = UnsolvedHoles <$> traverse (traversePair (resolved gam)) xs
+  resolved gam (UnsolvedHoles xs) = UnsolvedHoles <$> resolved gam xs
   resolved gam (CantInferArgType fc rho n n1 s)
     = CantInferArgType fc <$> resolved gam rho <*> resolved gam n <*> resolved gam n1 <*> resolved gam s
   resolved gam (SolvedNamedHole fc rho n s) = SolvedNamedHole fc <$> resolved gam rho <*> resolved gam n <*> resolved gam s
@@ -919,7 +937,7 @@ HasNames Error where
   resolved gam (BadMultiline fc x) = pure (BadMultiline fc x)
   resolved gam (Timeout x) = pure (Timeout x)
   resolved gam (FailingDidNotFail fc) = pure (FailingDidNotFail fc)
-  resolved gam (FailingWrongError fc x err) = FailingWrongError fc x <$> traverseList1 (resolved gam) err
+  resolved gam (FailingWrongError fc x err) = FailingWrongError fc x <$> resolved gam err
   resolved gam (InType fc n err) = InType fc <$> resolved gam n <*> resolved gam err
   resolved gam (InCon n err) = InCon <$> traverse (resolved gam) n <*> resolved gam err
   resolved gam (InLHS fc n err) = InLHS fc <$> resolved gam n <*> resolved gam err
@@ -942,13 +960,6 @@ export
 HasNames SCCall where
   full gam sc = pure $ { fnCall := !(full gam (fnCall sc)) } sc
   resolved gam sc = pure $ { fnCall := !(resolved gam (fnCall sc)) } sc
-
-export
-HasNames a => HasNames (Maybe a) where
-  full gam Nothing = pure Nothing
-  full gam (Just x) = pure $ Just !(full gam x)
-  resolved gam Nothing = pure Nothing
-  resolved gam (Just x) = pure $ Just !(resolved gam x)
 
 export
 HasNames GlobalDef where
