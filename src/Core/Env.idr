@@ -114,25 +114,25 @@ revOnto xs (v :: vs)
 -- Also reversing the names at the end saves significant time over concatenating
 -- when environments get fairly big.
 getBinderUnder : Weaken tm =>
-                 {vars : _} -> {idx : Nat} ->
-                 (ns : Scope) ->
-                 (0 p : IsVar x idx vars) -> Env tm vars ->
+                 {idx : Nat} -> (0 p : IsVar x idx vars) ->
+                 SizeOf ns ->
+                 Env tm vars ->
                  Binder (tm (reverseOnto vars ns))
-getBinderUnder {idx = Z} {vars = v :: vs} ns First (b :: env)
-    = rewrite revOnto vs (v :: ns) in map (weakenNs (reverse (mkSizeOf (v :: ns)))) b
-getBinderUnder {idx = S k} {vars = v :: vs} ns (Later lp) (b :: env)
-    = getBinderUnder (v :: ns) lp env
+getBinderUnder {vars = v :: vs} First sz (b :: _)
+    = rewrite revOnto vs (v :: ns) in map (weakenNs $ reverse $ suc sz) b
+getBinderUnder (Later lp) sz (_ :: env)
+    = getBinderUnder lp (suc sz) env
 
 export
 getBinder : Weaken tm =>
-            {vars : _} -> {idx : Nat} ->
+            {idx : Nat} ->
             (0 p : IsVar x idx vars) -> Env tm vars -> Binder (tm vars)
-getBinder el env = getBinderUnder Scope.empty el env
+getBinder el env = getBinderUnder el zero env
 
 -- For getBinderLoc, we are not reusing getBinder because there is no need to
 -- needlessly weaken stuff;
 export
-getBinderLoc : {vars : _} -> {idx : Nat} -> (0 p : IsVar x idx vars) -> Env tm vars -> FC
+getBinderLoc : {idx : Nat} -> (0 p : IsVar x idx vars) -> Env tm vars -> FC
 getBinderLoc {idx = Z}   First     (b :: _)   = binderLoc b
 getBinderLoc {idx = S k} (Later p) (_ :: env) = getBinderLoc p env
 
@@ -186,8 +186,7 @@ letToLam (Let fc c val ty :: env) = Lam fc c Explicit ty :: letToLam env
 letToLam (b :: env) = b :: letToLam env
 
 mutual
-  findUsed : {vars : _} ->
-             Env Term vars -> VarSet vars -> Term vars -> VarSet vars
+  findUsed : Env Term vars -> VarSet vars -> Term vars -> VarSet vars
   findUsed env used (Local fc r idx p)
       = let v := MkVar p in
         if v `elem` used
@@ -220,8 +219,7 @@ mutual
       = findUsed env used tm
   findUsed env used _ = used
 
-  findUsedInBinder : {vars : _} ->
-                     Env Term vars -> VarSet vars ->
+  findUsedInBinder : Env Term vars -> VarSet vars ->
                      Binder (Term vars) -> VarSet vars
   findUsedInBinder env used (Let _ _ val ty)
     = findUsed env (findUsed env used val) ty
@@ -230,8 +228,7 @@ mutual
   findUsedInBinder env used b = findUsed env used (binderType b)
 
 export
-findUsedLocs : {vars : _} ->
-               Env Term vars -> Term vars -> VarSet vars
+findUsedLocs : Env Term vars -> Term vars -> VarSet vars
 findUsedLocs env tm = findUsed env VarSet.empty tm
 
 mkShrinkSub : {n : _} ->
