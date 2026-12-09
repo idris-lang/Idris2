@@ -1288,12 +1288,6 @@ mutual
                         unify (lower mode) loc env etax tmy
     unifyD _ _ mode loc env tmx tmy = unifyNoEta mode loc env tmx tmy
 
-    unifyWithLazyD _ _ mode loc env x@(NDelayed _ r tmx) y@(NDelayed _ r' tmy)
-       = if compatible r r'
-          then do vs <- unifyWithLazy (lower mode) loc env tmx tmy
-                  pure ({ addLazy $= addDelay r' . addForce r } vs)
-          else do vs <- unifyWithLazy (lower mode) loc env tmx y
-                  pure ({ addLazy $= addForce r } vs)
     unifyWithLazyD _ _ mode loc env (NErased _ (Dotted tmx)) tmy
       = unifyWithLazy mode loc env tmx tmy
     unifyWithLazyD _ _ mode loc env tmx (NErased _ (Dotted tmy))
