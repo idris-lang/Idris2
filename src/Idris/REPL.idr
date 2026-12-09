@@ -218,7 +218,7 @@ printClause l i (WithClause _ lhsraw rig wvraw prf flags csraw)
          pure (relit l (pack (replicate i ' ')
                 ++ show lhs
                 ++ " with " ++ showCount rig ++ "(" ++ show wval ++ ")"
-                   -- TODO: remove `the` after fix idris-lang/Idris2#3418
+                   -- TODO: remove `the` after Idris 0.9.0 has been released
                 ++ maybe "" (the (_ -> _) $ \(rg, nm) => " proof " ++ showCount rg ++ show nm) prf
                 ++ "\n")
                ++ showSep "\n" cs)
