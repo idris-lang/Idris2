@@ -171,6 +171,7 @@ should target this file (`CHANGELOG_NEXT`).
 #### Contrib
 
 * Fixed wrong size computations of Data.Seq.
+* Added a fast path to the comparison functions for Data.Nat .
 * On the Chez backend, `sleep`, `usleep`, `system`, `pclose` and `popen2Wait`
   no longer stop other threads while they wait. They were plain C calls, and a
   thread blocked in one made every other thread wait at its next garbage
