@@ -254,7 +254,7 @@ parameters (fc : FC) (mutualWith : List Name)
   traverseFun assert (TIDelayed sp) rec f Nothing
     -- here we need to eta-expand to avoid "Lazy t does not unify with t" errors
     = let nm = UN $ Basic "eta" in
-      ILam fc MW ExplicitArg (Just nm) (IDelayed fc LLazy (Implicit fc False))
+      ILam fc Nothing ExplicitArg (Just nm) (IDelayed fc LLazy (Implicit fc False))
     $ apply fc `((<$>))
     [ `(delay)
     , traverseFun assert sp rec f (Just (IVar fc nm))
@@ -291,7 +291,7 @@ applyA fc c (Right a :: as) = applyA fc (IApp fc c a) as
 applyA fc c as =
   let (pref, suff) = spanBy canBeApplied ([<] <>< as) in
   let (lams, args, vals) = preEta 0 (pref <>> []) in
-  let eta = foldr (\ x => ILam fc MW ExplicitArg (Just x) (Implicit fc False)) (apply c args) lams in
+  let eta = foldr (\ x => ILam fc Nothing ExplicitArg (Just x) (Implicit fc False)) (apply c args) lams in
   fire eta (map Left vals ++ (suff <>> []))
 
   where

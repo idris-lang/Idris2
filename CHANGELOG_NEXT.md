@@ -111,6 +111,8 @@ should target this file (`CHANGELOG_NEXT`).
 * Improved checking of impossible clauses with omitted arguments.
 * Improved interactive case splitting by recognising uninhabited types.
 * Fixed interactive case splitting to reject invalid generated clauses (#1849).
+* Fixed linearity checking of function domains (#3913).
+* Preserve explicitly specified multiplicities of lambda arguments (#3914).
 
 ### Building/Packaging changes
 
@@ -173,3 +175,9 @@ should target this file (`CHANGELOG_NEXT`).
   no longer stop other threads while they wait. They were plain C calls, and a
   thread blocked in one made every other thread wait at its next garbage
   collection until the call returned.
+
+* Changed the multiplicity of `ILam` in `Language.Reflection.TTImp` from
+  `Count` to `Maybe Count`, allowing quoted lambdas to distinguish an explicit
+  multiplicity from an unknown one that must be inferred.
+
+* Removed the unused type tag from `TyCon` in `Language.Reflection.TT`.

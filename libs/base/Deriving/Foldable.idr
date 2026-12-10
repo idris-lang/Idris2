@@ -275,7 +275,7 @@ parameters (fc : FC) (mutualWith : List Name)
   foldMapFun assert (FIDelayed sp) rec f Nothing
     -- here we need to eta-expand to avoid "Lazy t does not unify with t" errors
     = let nm = UN $ Basic "eta" in
-      ILam fc MW ExplicitArg (Just nm) (IDelayed fc LLazy (Implicit fc False))
+      ILam fc Nothing ExplicitArg (Just nm) (IDelayed fc LLazy (Implicit fc False))
     $ foldMapFun assert sp rec f (Just (IVar fc nm))
   foldMapFun assert (FIDelayed sp) rec f (Just t)
     = foldMapFun assert sp rec f (Just t)
