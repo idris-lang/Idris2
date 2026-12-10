@@ -60,7 +60,7 @@ wording : NameType -> String
 wording Bound = "a bound variable"
 wording Func = "a function name"
 wording (DataCon tag arity) = "a data constructor"
-wording (TyCon tag arity) = "a type constructor"
+wording (TyCon arity) = "a type constructor"
 
 checkAccessToDefinition : Elaboration m => (given, candidate : Name) -> m Bool
 checkAccessToDefinition g c = pure $ isParentOf (getNS g) (getNS c) || !(isPublic g)
@@ -98,7 +98,7 @@ normaliseName fc n = do
 
 isTypeCon : Elaboration m => Name -> FC -> Name -> m (Either TTImp (List (Name, TTImp)))
 isTypeCon currentFnName fc ty = do
-    [(_, MkNameInfo (TyCon _ _))] <- getInfo ty
+    [(_, MkNameInfo (TyCon _))] <- getInfo ty
       | [(fullName, MkNameInfo Func)] => do
         unless !(checkAccessToDefinition fullName currentFnName) $
           failAt fc "Make sure \{show fullName} has public export visibility"
