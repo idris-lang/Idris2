@@ -272,7 +272,7 @@ optionallyEta : FC -> Maybe TTImp -> (TTImp -> TTImp) -> TTImp
 optionallyEta fc (Just t) f = f t
 optionallyEta fc Nothing f =
   let tnm = UN $ Basic "t" in
-  ILam fc MW ExplicitArg (Just tnm) (Implicit fc False) $
+  ILam fc Nothing ExplicitArg (Just tnm) (Implicit fc False) $
   f (IVar fc tnm)
 
 ||| We often apply multiple arguments, this makes things simpler
