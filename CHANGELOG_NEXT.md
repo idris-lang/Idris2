@@ -195,3 +195,7 @@ should target this file (`CHANGELOG_NEXT`).
 #### Contrib
 
 * Fixed wrong size computations of Data.Seq.
+
+* Changed the multiplicity of `ILam` in `Language.Reflection.TTImp` from
+  `Count` to `Maybe Count`, allowing quoted lambdas to distinguish an explicit
+  multiplicity from an unknown one that must be inferred.

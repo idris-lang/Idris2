@@ -277,7 +277,7 @@ parameters (fc : FC) (mutualWith : List Name)
   functorFun assert (FIDelayed sp) rec f Nothing
     -- here we need to eta-expand to avoid "Lazy t does not unify with t" errors
     = let nm = UN $ Basic "eta" in
-      ILam fc MW ExplicitArg (Just nm) (Implicit fc False)
+      ILam fc Nothing ExplicitArg (Just nm) (Implicit fc False)
     $ IDelay fc
     $ functorFun assert sp rec f (Just (IVar fc nm))
   functorFun assert (FIDelayed sp) rec f (Just t)
@@ -305,7 +305,7 @@ parameters (fc : FC) (mutualWith : List Name)
       -- /!\ We cannot use the type stored in FIPi here because it could just
       -- be a name that will happen to be different when bound on the LHS!
       -- Cf. the Free test case in reflection017
-      ILam fc rig pinfo (Just nm) (Implicit fc False) $
+      ILam fc (Just rig) pinfo (Just nm) (Implicit fc False) $
       functorFun assert sp rec f
         $ Just $ IApp fc arg
         $ functorFun assert dn rec f (Just (IVar fc nm))
