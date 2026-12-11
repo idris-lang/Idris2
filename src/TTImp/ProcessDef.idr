@@ -681,7 +681,7 @@ mkRunTime fc n
               | _ => pure ()
          let cov = gdef.totality.isCovering
          -- If it's erased at run time, don't build the tree
-         when (not (isErased $ multiplicity gdef)) $ do
+         unless (isErased $ multiplicity gdef) $ do
            let PMDef r cargs tree_ct _ pats = definition gdef
                 | _ => pure () -- not a function definition
            let ty = type gdef
@@ -762,10 +762,14 @@ mkRunTime fc n
                Core (vars ** (Env Term vars, Term vars, Term vars))
     toErased fc spec (_ ** (env, lhs, rhs))
         = do lhs_erased <- linearCheck fc linear True env lhs
+             logTerm "declare.def.clause" 5 "Partially evaluating RHS" rhs
              -- Partially evaluate RHS here, where appropriate
-             rhs' <- applyTransforms env rhs
-             rhs' <- applySpecialise env spec rhs'
-             rhs_erased <- linearCheck fc linear True env rhs'
+             defs <- get Ctxt
+             rhs <- normaliseArgHoles defs env rhs
+             rhs <- applyTransforms env rhs
+             rhs <- applySpecialise env spec rhs
+             rhs_erased <- linearCheck fc linear True env rhs
+             logTerm "declare.def.clause" 5 "Runtime RHS" rhs_erased
              pure (_ ** (env, lhs_erased, rhs_erased))
 
     toClause : FC -> (vars ** (Env Term vars, Term vars, Term vars)) -> Clause
