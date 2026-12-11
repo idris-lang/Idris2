@@ -397,7 +397,7 @@ setIncrementalCG failOnError cgn
               if failOnError
                  then do coreLift $ putStrLn "No such code generator"
                          coreLift $ putStrLn $ "Code generators available: " ++
-                                         showSep ", " (map fst (availableCGs (options defs)))
+                                         joinBy ", " (map fst (availableCGs (options defs)))
                          coreLift $ exitWith (ExitFailure 1)
                  else pure ()
 
@@ -447,7 +447,7 @@ preOptions (SetCG e :: opts)
             Nothing =>
               do throw $ UserError $ """
                    No such code generator
-                   Code generators available: \{showSep ", " (map fst (availableCGs (options defs)))}
+                   Code generators available: \{joinBy ", " (map fst (availableCGs (options defs)))}
                    """
                  pure Abort
 preOptions (Directive d :: opts)
