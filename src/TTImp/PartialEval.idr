@@ -711,7 +711,7 @@ applySpecialise env (Just ls) tmin -- specialising, evaluate RHS while looking
                                  -- for names to specialise
     = do defs <- get Ctxt
          tm <- toResolvedNames tmin
-         nf <- nf defs env tm
+         nf <- nfOpts withRuntimeTree defs env tm
          tm' <- evalRHS env nf
          tmfull <- toFullNames tm'
          logTermNF "specialise" 5 ("New RHS") env tmfull
