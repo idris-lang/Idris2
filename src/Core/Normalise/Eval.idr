@@ -502,7 +502,7 @@ parameters (defs : Defs) (topopts : EvalOpts)
               RigCount -> Def -> List DefFlag ->
               Stack free -> (def : Lazy (NF free)) ->
               Core (NF free)
-    evalDef env opts meta fc rigd (PMDef r args tree _ _) flags stk def
+    evalDef env opts meta fc rigd (PMDef r args ct rt _) flags stk def
        -- If evaluating the definition fails (e.g. due to a case being
        -- stuck) return the default.
        -- We can use the definition if one of the following is true:
@@ -523,7 +523,8 @@ parameters (defs : Defs) (topopts : EvalOpts)
                                        pure "Cannot reduce under-applied \{show def}"
                                      pure def
                        Just (locs', stk') =>
-                            do (Result (MkTermEnv newLoc res)) <- evalTree env locs' opts fc stk' tree
+                            do let tree = if runtime opts then rt else ct
+                               (Result (MkTermEnv newLoc res)) <- evalTree env locs' opts fc stk' tree
                                     | _ => do logC "eval.def.stuck" 50 $ do
                                                 def <- toFullNames def
                                                 pure "evalTree failed on \{show def}"
