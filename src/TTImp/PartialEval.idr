@@ -713,7 +713,10 @@ applySpecialise env (Just ls) tmin -- specialising, evaluate RHS while looking
                                  -- for names to specialise
     = do defs <- get Ctxt
          tm <- toResolvedNames tmin
-         nf <- nf defs env tm
+         -- Use the runtime tree because transformations and specialisation have already
+         -- been applied to its right-hand side. However, erased arguments are replaced
+         -- with placeholders, which can be problematic in some cases.
+         nf <- nfOpts withRuntimeTree defs env tm
          tm' <- evalRHS env nf
          tmfull <- toFullNames tm'
          logTermNF "specialise" 5 ("New RHS") env tmfull
