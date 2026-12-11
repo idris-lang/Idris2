@@ -132,13 +132,14 @@ extendEnv env p nest tm ty
 -- is a local definition, so we need to leave the earlier ones alone)
 findLinear : {vars : _} ->
              {auto c : Ref Ctxt Defs} ->
-             Bool -> Nat -> RigCount -> Term vars ->
+             (trans : Bool) -> (top : Bool) ->
+             Nat -> RigCount -> Term vars ->
              Core (List (Name, RigCount))
-findLinear top bound rig (Bind fc n b sc)
-    = findLinear top (S bound) rig sc
-findLinear top bound rig (As fc _ _ p)
-    = findLinear top bound rig p
-findLinear top bound rig tm
+findLinear trans top bound rig (Bind fc n b sc)
+    = findLinear trans top (S bound) rig sc
+findLinear trans top bound rig (As fc _ _ p)
+    = findLinear trans top bound rig p
+findLinear trans top bound rig tm
     = case getFnArgs tm of
            (Ref _ _ n, []) => pure []
            (Ref _ nt n, args)
@@ -149,7 +150,7 @@ findLinear top bound rig tm
            _ => pure []
     where
       accessible : NameType -> RigCount -> RigCount
-      accessible Func r = if top then r else erased
+      accessible Func r = if trans || top then r else erased
       accessible _ r = r
 
       findLinArg : {vars : _} ->
@@ -172,10 +173,10 @@ findLinear top bound rig tm
                          findLinArg rig sc' as
       findLinArg rig (NBind fc x (Pi _ c _ _) sc) (a :: as)
           = do defs <- get Ctxt
-               pure $ !(findLinear False bound (c |*| rig) a) ++
+               pure $ !(findLinear trans False bound (c |*| rig) a) ++
                       !(findLinArg rig !(sc defs (toClosure defaultOpts Env.empty (Ref fc Bound x))) as)
       findLinArg rig ty (a :: as)
-          = pure $ !(findLinear False bound rig a) ++ !(findLinArg rig ty as)
+          = pure $ !(findLinear trans False bound rig a) ++ !(findLinArg rig ty as)
       findLinArg _ _ [] = pure []
 
 setLinear : List (Name, RigCount) -> Term vars -> Term vars
@@ -285,7 +286,7 @@ checkLHS {vars} trans mult n opts nest env fc lhs_in
          -- computation, this is a huge saving!
          lhstm <- normaliseHoles defs lhsenv lhstm
          lhsty <- normaliseHoles defs env lhsty
-         linvars_in <- findLinear True 0 linear lhstm
+         linvars_in <- findLinear trans True 0 linear lhstm
          logTerm "declare.def.lhs" 10 "Checked LHS term after normalise" lhstm
 
          log "declare.def.lhs" 5 $ "Linearity of names in " ++ show n ++ ": " ++
