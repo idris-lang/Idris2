@@ -853,11 +853,55 @@ inferAndNormalize emode itm
        let norm = replEval emode
        ntm <- norm Env.empty tm
        logTermNF "repl.eval" 5 "Normalised" Env.empty ntm
-       pure $ ntm `WithType` ty
+       -- idris2/misc/import005 requires the avoiding of
+       -- function body showing if no args had been passed
+       dtm <- displayTerm tm ntm
+       pure $ dtm `WithType` ty
   where
     elabMode : REPLEval -> ElabMode
     elabMode EvalTC = InType
     elabMode _ = InExpr
+
+    functionArity : Name -> Core (Maybe Nat)
+    functionArity n
+        = do defs <- get Ctxt
+             Just def <- lookupCtxtExact n (gamma defs)
+                  | Nothing => pure Nothing
+             let Function _ fn _ pats = definition def
+                  | _ => pure Nothing
+             -- We have to count arity by pats (if available)
+             -- due of idris2/evaluator/evaluator004.
+             -- Use binder counting as a fallback.
+             pure $ Just $ fromMaybe (countArgs fn) (pats >>= clauseArity)
+      where
+        clauseArity : List Clause -> Maybe Nat
+        clauseArity [] = Nothing
+        clauseArity (MkClause _ lhs _ :: _)
+            = Just $ length $ snd $ getFnArgsSpine lhs
+
+        countArgs : Term vars -> Nat
+        countArgs (Bind _ _ (Lam {}) sc) = S (countArgs sc)
+        countArgs _ = 0
+
+    displayTerm : Term Scope.empty -> Term Scope.empty ->
+                  Core (Term Scope.empty)
+    displayTerm orig ntm =
+      case getFnArgsSpine orig of
+        -- fn x = x
+        -- > fn (prints "fn")
+        -- > fn _ (prints x)
+        -- fn = \x => x
+        -- > fn (prints binder)
+        -- > fn _ (prints x)
+        (Ref _ _ n, [<]) =>
+          case ntm of
+            Bind _ _ (Lam {}) _ => do
+              Just arity <- functionArity n
+                   | Nothing => pure ntm
+              pure $ if arity == Z then ntm else orig
+            _ => pure ntm
+        _ => pure ntm
+
 
 
 ||| Process a single `REPLCmd`
