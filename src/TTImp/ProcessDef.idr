@@ -27,10 +27,13 @@ import TTImp.Impossible
 import TTImp.PartialEval
 import TTImp.TTImp
 import TTImp.TTImp.Functor
+import TTImp.Utils
 import TTImp.ProcessDef.Dot
 import TTImp.ProcessType
 import TTImp.Unelab
 import TTImp.WithClause
+
+import Control.Monad.State
 
 import Data.Either
 import Data.List
@@ -403,8 +406,18 @@ checkClause {vars} mult vis totreq hashit n opts nest env (PatClause fc lhs_in r
 -- TODO: (to decide) With is complicated. Move this into its own module?
 checkClause {vars} mult vis totreq hashit n opts nest env
     (WithClause ifc lhs_in rig wval_raw mprf flags cs)
-    = do (lhs, (vars'  ** (sub', env', nest', lhspat, reqty))) <-
-             checkLHS False mult n opts nest env ifc lhs_in
+    = do let envNames = mapMaybe basicName (namesNoLet env)
+         let lhsNames = mapMaybe basicName (findIBindVars lhs_in)
+         let renames = filter (`elem` envNames) lhsNames
+         let (upds, lhs_bound) = runState [] (renameIBinds renames (envNames ++ lhsNames) lhs_in)
+         let renames = map (\(old, new) => (UN (Basic old), IVar vfc (UN (Basic new)))) upds
+         let wval_raw = substNames [] renames wval_raw
+
+         logRaw "declare.def.clause.with" 5 "Raw LHS" lhs_in
+         logRaw "declare.def.clause.with" 5 "Renamed LHS" lhs_bound
+
+         (lhs, (vars'  ** (sub', env', nest', lhspat, reqty))) <-
+             checkLHS False mult n opts nest env ifc lhs_bound
          let wmode
                = if isErased mult || isErased rig then InType else InExpr
 
@@ -508,6 +521,10 @@ checkClause {vars} mult vis totreq hashit n opts nest env
   where
     vfc : FC
     vfc = virtualiseFC ifc
+
+    basicName : Name -> Maybe String
+    basicName (UN (Basic name)) = Just name
+    basicName _ = Nothing
 
     bindWithArgs :
        (rig : RigCount) -> (wvalTy : Term xs) -> Maybe ((RigCount, Name), Term xs) ->
