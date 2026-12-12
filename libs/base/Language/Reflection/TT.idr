@@ -21,15 +21,14 @@ data ModuleIdent = MkMI (List String)
 
 %name ModuleIdent mi
 
-export
+||| Use `Data.String.joinBy`
+export %deprecate
 showSep : String -> List String -> String
-showSep sep [] = ""
-showSep sep [x] = x
-showSep sep (x :: xs) = x ++ sep ++ showSep sep xs
+showSep = joinBy
 
 export
 Show Namespace where
-  show (MkNS ns) = showSep "." (reverse ns)
+  show (MkNS ns) = joinBy "." (reverse ns)
 
 ||| 'FilePos' represents the position of
 ||| the source information in the file (or REPL).
