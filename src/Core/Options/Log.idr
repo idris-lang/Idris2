@@ -173,6 +173,7 @@ knownTopics = [
     ("totality.termination.sizechange.needsChecking", Nothing),
     ("transform.lhs", Nothing),
     ("transform.rhs", Nothing),
+    ("transform", Nothing),
     ("ttc.read", Nothing),
     ("ttc.write", Nothing),
     ("typesearch.equiv", Nothing),
