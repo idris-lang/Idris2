@@ -109,7 +109,6 @@ should target this file (`CHANGELOG_NEXT`).
   than be accepted but do nothing.
 * Check recursive calls to the left of binders in the termination checker (#3896).
 * Fixed %transform rules application regardless of module load order (#3868)
-* Added %transform rules for `concatMap` to avoid quadratic blowup (#3869)
 * Improved coverage checking to recognise impossible index equalities involving
   function types.
 * Fixed handling of `{}` patterns in impossible clauses.
@@ -123,6 +122,17 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed generated names from record updates leaking into hole contexts
   and being usable in source code (#3960).
 * Fixed incorrect runtime case tree building caused by erasure (#1974, #2790).
+* Fixed the application of `%transform` rules when a term contains
+  metavariables (#3944).
+* The runtime case tree is now used when evaluating specialisations (#3944).
+* Fixed nested arguments in `%transform` rule left-hand sides being erased (#397).
+* Added support for binders in the right-hand sides of `%transform` rules.
+* Arguments with multiplicity 0 are now erased from the right-hand sides of
+  `%transform` rules (#3968).
+* Fixed matching of erased arguments in `%transform` rules.
+* Fixed handling of auto arguments on the left-hand sides of `%transform` rules:
+  they are now resolved using `%search` (#3976).
+* Added support for dot patterns in the left-hand sides of `%transform` rules.
 
 ### Building/Packaging changes
 
@@ -169,6 +179,10 @@ should target this file (`CHANGELOG_NEXT`).
   because it blocked the Windows CI, is enabled again.
 
 ### Library changes
+
+#### Prelude
+
+* Added %transform rules for `concatMap` to avoid quadratic blowup (#3869)
 
 #### Base
 
