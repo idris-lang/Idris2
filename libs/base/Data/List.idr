@@ -30,6 +30,11 @@ snoc xs x = xs ++ [x]
 ||| Take `n` first elements from `xs`, returning the whole list if
 ||| `n` >= length `xs`.
 |||
+||| ```idris example
+||| > take 3 [1, 2, 3, 4, 5]
+||| [1, 2, 3]
+||| ```
+|||
 ||| @ n  the number of elements to take
 ||| @ xs the list to take the elements from
 public export
@@ -39,6 +44,11 @@ take _ _ = []
 
 ||| Remove `n` first elements from `xs`, returning the empty list if
 ||| `n >= length xs`
+|||
+||| ```idris example
+||| > drop 3 [1, 2, 3, 4, 5]
+||| [4, 5]
+||| ```
 |||
 ||| @ n  the number of elements to remove
 ||| @ xs the list to drop the elements from
@@ -92,6 +102,12 @@ index' (x::_)  FZ     = x
 index' (_::xs) (FS i) = index' xs i
 
 ||| Generate a list by repeatedly applying a partial function until exhausted.
+|||
+||| ```idris example
+||| > iterate (\case S n => Just n; Z => Nothing) 5
+||| [5, 4, 3, 2, 1, 0]
+||| ```
+|||
 ||| @ f the function to iterate
 ||| @ x the initial value that will be the head of the list
 covering
@@ -105,6 +121,11 @@ iterate f x  = x :: case f x of
 ||| continuation, return the list consisting of the extracted elements.
 ||| CAUTION: Only terminates if `f` eventually returns `Nothing`.
 |||
+||| ```idris example
+||| > unfoldr (\case S n => Just (show n, n); Z => Nothing) 5
+||| ["4", "3", "2", "1", "0"]
+||| ```
+|||
 ||| @ f  a function which provides an element of `b` and the rest of `b`
 ||| @ b  a structure containing any number of elements
 covering
@@ -117,6 +138,11 @@ unfoldr f c = case f c of
 ||| Returns the list of elements obtained by applying `f` to `x` `0` to `n-1` times,
 ||| starting with `x`.
 |||
+||| ```idris example
+||| > iterateN 5 (+ 2) 2
+||| [2, 4, 6, 8, 10]
+||| ```
+|||
 ||| @ n  the number of times to iterate `f` over `x`
 ||| @ f  a function producing a series
 ||| @ x  the initial element of the series
@@ -127,8 +153,13 @@ iterateN (S k) f x = x :: iterateN k f (f x)
 
 ||| Get the longest prefix of the list that satisfies the predicate.
 |||
+||| ```idris example
+||| > takeWhile (< 4) [1, 2, 3, 4, 1, 2, 3, 4]
+||| [1, 2, 3]
+||| ```
+|||
 ||| @ p  a custom predicate for the elements of the list
-||| @ xs the list of elements
+||| @ xs the list of elements to take from
 public export
 takeWhile : (p : a -> Bool) -> (xs : List a) -> List a
 takeWhile p []      = []
@@ -136,6 +167,11 @@ takeWhile p (x::xs) = if p x then x :: takeWhile p xs else []
 
 ||| Remove elements from the list until an element no longer satisfies the
 ||| predicate.
+|||
+||| ```idris example
+||| > dropWhile (< 4) [1, 2, 3, 4, 1, 2, 3, 4]
+||| [4, 1, 2, 3, 4]
+||| ```
 |||
 ||| @ p  a custom predicate for the elements of the list
 ||| @ xs the list of elements to remove from
@@ -145,6 +181,14 @@ dropWhile p []      = []
 dropWhile p (x::xs) = if p x then dropWhile p xs else x::xs
 
 ||| Find the first element of the list that satisfies the predicate.
+|||
+||| ```idris example
+||| > find (== 2) [1, 2, 3]
+||| Just 2
+||| ```
+|||
+||| @ p  a custom predicate for the elements of the list
+||| @ xs the list of elements to search
 public export
 find : (p : a -> Bool) -> (xs : List a) -> Maybe a
 find p [] = Nothing
@@ -152,6 +196,14 @@ find p (x::xs) = if p x then Just x else find p xs
 
 ||| Find the index and proof of InBounds of the first element (if exists) of a
 ||| list that satisfies the given test, else `Nothing`.
+|||
+||| ```idris example
+||| > findIndex (== 2) [1, 2, 3]
+||| Just 1
+||| ```
+|||
+||| @ p  a custom predicate for the elements of the list
+||| @ xs the list of elements to search
 public export
 findIndex : (a -> Bool) -> (xs : List a) -> Maybe $ Fin (length xs)
 findIndex _ [] = Nothing
@@ -160,6 +212,14 @@ findIndex p (x :: xs) = if p x
   else FS <$> findIndex p xs
 
 ||| Find indices of all elements that satisfy the given test.
+|||
+||| ```idris example
+||| > findIndices even [1, 2, 3, 4, 5, 6, 7, 8]
+||| [1, 3, 5, 7]
+||| ```
+|||
+||| @ p  a custom predicate for the elements of the list
+||| @ xs the list of elements to search
 public export
 findIndices : (a -> Bool) -> List a -> List Nat
 findIndices p = h 0 where
@@ -170,6 +230,11 @@ findIndices p = h 0 where
     else        h (S lvl) xs
 
 ||| Find associated information in a list using a custom comparison.
+|||
+||| ```idris example
+||| > lookupBy (<) 1 [(1, "one"), (2, "two"), (3, "three")]
+||| Just "two"
+||| ```
 public export
 lookupBy : (a -> b -> Bool) -> a -> List (b, v) -> Maybe v
 lookupBy p e []      = Nothing
@@ -180,6 +245,11 @@ lookupBy p e ((l, r) :: xs) =
     lookupBy p e xs
 
 ||| Find associated information in a list using Boolean equality.
+|||
+||| ```idris example
+||| > lookup 2 [(1, "one"), (2, "two"), (3, "three")]
+||| Just "two"
+||| ```
 public export
 lookup : Eq a => a -> List (a, b) -> Maybe b
 lookup = lookupBy (==)
@@ -209,7 +279,8 @@ nubBy = nubBy' []
 ||| O(n^2).
 |||
 ||| ```idris example
-||| nub (the (List _) [1,2,1,3])
+||| > nub (the (List _) [1, 2, 1, 3])
+||| [1, 2, 3]
 ||| ```
 public export
 nub : Eq a => List a -> List a
@@ -218,7 +289,8 @@ nub = nubBy (==)
 ||| Insert an element at a particular index.
 |||
 ||| ```idris example
-||| insertAt 1 [6, 8, 9] 7
+||| > insertAt 1 7 [6, 8, 9]
+||| [6, 7, 8, 9]
 ||| ```
 |||
 ||| @idx The index of the inserted value in the resulting list.
@@ -232,7 +304,8 @@ insertAt {ok=LTESucc _} (S n) x (y :: ys) = y :: (insertAt n x ys)
 ||| Construct a new list consisting of all but the indicated element.
 |||
 ||| ```idris example
-||| deleteAt 3 [5, 6, 7, 8, 9]
+||| > deleteAt 3 [5, 6, 7, 8, 9]
+||| [5, 6, 7, 9]
 ||| ```
 |||
 ||| @ idx The index of the value to delete.
@@ -248,12 +321,12 @@ deleteBy : (a -> b -> Bool) -> a -> List b -> List b
 deleteBy _  _ []      = []
 deleteBy eq x (y::ys) = if x `eq` y then ys else y :: deleteBy eq x ys
 
-||| `delete x` removes the first occurrence of `x` from its list argument. For
-||| example,
+||| `delete x` removes the first occurrence of `x` from its list argument.
 |||
-|||````idris example
-|||delete 'a' ['b', 'a', 'n', 'a', 'n', 'a']
-|||````
+||| ```idris example
+||| > delete 'a' ['b', 'a', 'n', 'a', 'n', 'a']
+||| ['b', 'n', 'a', 'n', 'a']
+||| ```
 |||
 ||| It is a special case of deleteBy, which allows the programmer to supply
 ||| their own equality test.
@@ -277,9 +350,9 @@ export infix 7 \\
 ||| interface.
 ||| Deletes the first occurrence of each element of the second list from the first list.
 |||
-||| In the following example, the result is `[2, 4]`.
 ||| ```idris example
-||| [1, 2, 3, 4] \\ [1, 3]
+||| > [1, 2, 3, 4] \\ [1, 3]
+||| [2, 4]
 ||| ```
 |||
 public export
@@ -294,7 +367,8 @@ unionBy eq xs ys = xs ++ foldl (flip (deleteBy eq)) (nubBy eq ys) xs
 ||| Compute the union of two lists according to their `Eq` implementation.
 |||
 ||| ```idris example
-||| union ['d', 'o', 'g'] ['c', 'o', 'w']
+||| > union ['d', 'o', 'g'] ['c', 'o', 'w']
+||| ['d', 'o', 'g', 'c', 'w']
 ||| ```
 |||
 public export
@@ -314,6 +388,11 @@ spanBy p (x :: xs) = case p x of
 ||| Given a predicate and a list, returns a tuple consisting of the longest
 ||| prefix of the list whose elements satisfy the predicate, and the rest of the
 ||| list.
+|||
+||| ```idris example
+||| > span (< 4) [1, 2, 3, 4, 5, 6]
+||| ([1, 2, 3], [4, 5, 6])
+||| ```
 public export
 span : (a -> Bool) -> List a -> (List a, List a)
 span p []      = ([], [])
@@ -359,6 +438,11 @@ splitAt (S k) (x :: xs)
 ||| elements that satisfies the given predicate and another with the elements
 ||| that don't.
 |||
+||| ```idris example
+||| > partition even [1, 2, 3, 4, 5, 6]
+||| ([2, 4, 6], [1, 3, 5])
+||| ```
+|||
 ||| @ p  the predicate to partition according to
 ||| @ xs the list to partition
 public export
@@ -372,10 +456,11 @@ partition p (x::xs) =
       (lefts, x::rights)
 
 ||| The inits function returns all initial segments of the argument, shortest
-||| first. For example,
+||| first.
 |||
 ||| ```idris example
-||| inits [1,2,3]
+||| > inits [1, 2, 3]
+||| [[], [1], [1, 2], [1, 2, 3]]
 ||| ```
 public export
 inits : List a -> List (List a)
@@ -384,11 +469,12 @@ inits xs = [] :: case xs of
   x :: xs'  => map (x ::) (inits xs')
 
 ||| The tails function returns all final segments of the argument, longest
-||| first. For example,
+||| first.
 |||
 ||| ```idris example
-||| tails [1,2,3] == [[1,2,3], [2,3], [3], []]
-|||```
+||| > tails [1, 2, 3]
+||| [[1, 2, 3], [2, 3], [3], []]
+||| ```
 public export
 tails : List a -> List (List a)
 tails xs = xs :: case xs of
@@ -398,7 +484,8 @@ tails xs = xs :: case xs of
 ||| Split on the given element.
 |||
 ||| ```idris example
-||| splitOn 0 [1,0,2,0,0,3]
+||| > splitOn 0 [1, 0, 2, 0, 0, 3]
+||| [[1], [2], [], [3]]
 ||| ```
 |||
 public export
@@ -408,7 +495,8 @@ splitOn a = split (== a)
 ||| Replace an element at a particular index with another.
 |||
 ||| ```idris example
-||| replaceAt 2 6 [1, 2, 3, 4]
+||| > replaceAt 2 6 [1, 2, 3, 4]
+||| [1, 2, 6, 4]
 ||| ```
 |||
 ||| @idx The index of the value to replace.
@@ -700,7 +788,8 @@ intersperse sep (x::xs) = x :: mergeReplicate sep xs
 ||| @ xss the lists between which the separator will be placed
 |||
 ||| ```idris example
-||| intercalate [0, 0, 0] [ [1, 2, 3], [4, 5, 6], [7, 8, 9] ]
+||| > intercalate [0, 0, 0] [ [1, 2, 3], [4, 5, 6], [7, 8, 9] ]
+||| [1, 2, 3, 0, 0, 0, 4, 5, 6, 0, 0, 0, 7, 8, 9]
 ||| ```
 export
 intercalate : (sep : List a) -> (xss : List (List a)) -> List a
@@ -860,10 +949,12 @@ isInfixOfBy p n h = any (isPrefixOfBy p n) (tails h)
 ||| is contained, wholly and intact, anywhere within the second.
 |||
 ||| ```idris example
-||| isInfixOf ['b','c'] ['a', 'b', 'c', 'd']
+||| > isInfixOf ['b', 'c'] ['a', 'b', 'c', 'd']
+||| True
 ||| ```
 ||| ```idris example
-||| isInfixOf ['b','d'] ['a', 'b', 'c', 'd']
+||| > isInfixOf ['b', 'd'] ['a', 'b', 'c', 'd']
+||| False
 ||| ```
 |||
 public export
@@ -873,7 +964,8 @@ isInfixOf = isInfixOfBy (==)
 ||| Transposes rows and columns of a list of lists.
 |||
 ||| ```idris example
-||| with List transpose [[1, 2], [3, 4]]
+||| > with List transpose [[1, 2], [3, 4]]
+||| [[1, 3], [2, 4]]
 ||| ```
 |||
 ||| This also works for non square scenarios, thus
@@ -936,7 +1028,8 @@ groupAllWith f = groupWith f . sortBy (comparing f)
 |||       the input cannot evenly be split into groups of the same size.
 |||
 ||| ```idris example
-||| grouped 3 [1..10] === [[1,2,3],[4,5,6],[7,8,9],[10]]
+||| > grouped 3 [1..10]
+||| [[1,2,3],[4,5,6],[7,8,9],[10]]
 ||| ```
 public export
 grouped : (n : Nat) -> {auto 0 p : IsSucc n} -> List a -> List (List a)
