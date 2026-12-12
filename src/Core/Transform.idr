@@ -3,6 +3,7 @@ module Core.Transform
 import Core.Context.Log
 import Core.Env
 
+import Libraries.Data.List.SizeOf
 import Libraries.Data.NameMap
 
 %default total
@@ -16,6 +17,11 @@ data MatchVars : Scope -> Scope -> Type where
      None : MatchVars lhsvars vs
      Match : (idx : Nat) -> (0 p : IsVar n idx lhsvars) -> Term vs ->
              MatchVars lhsvars vs -> MatchVars lhsvars vs
+
+weaken : MatchVars lhsvars vs -> MatchVars (n :: lhsvars) (n :: vs)
+weaken None = None
+weaken (Match idx p val rest) =
+  Match _ (weakenIsVar (suc zero) p) (weaken val) (weaken rest)
 
 lookupMatch : (idx : Nat) -> (0 p : IsVar n idx lhsvars) -> MatchVars lhsvars vs ->
               Maybe (Term vs)
@@ -50,15 +56,37 @@ match ms x y
 
 covering
 tryReplace : MatchVars vars vs -> Term vars -> Maybe (Term vs)
+
+covering
+tryReplacePiInfo : MatchVars vars vs -> PiInfo (Term vars) -> Maybe (PiInfo (Term vs))
+tryReplacePiInfo ms Explicit = pure Explicit
+tryReplacePiInfo ms Implicit = pure Implicit
+tryReplacePiInfo ms AutoImplicit = pure AutoImplicit
+tryReplacePiInfo ms (DefImplicit def) = DefImplicit <$> tryReplace ms def
+
+covering
+tryReplaceBinder : MatchVars vars vs -> Binder (Term vars) -> Maybe (Binder (Term vs))
+tryReplaceBinder ms (Lam fc c p ty)
+    = Lam fc c <$> tryReplacePiInfo ms p <*> tryReplace ms ty
+tryReplaceBinder ms (Let fc c val ty)
+    = Let fc c <$> tryReplace ms val <*> tryReplace ms ty
+tryReplaceBinder ms (Pi fc c p ty)
+    = Pi fc c <$> tryReplacePiInfo ms p <*> tryReplace ms ty
+tryReplaceBinder ms (PVar fc c p ty)
+    = PVar fc c <$> tryReplacePiInfo ms p <*> tryReplace ms ty
+tryReplaceBinder ms (PLet fc c val ty)
+    = PLet fc c <$> tryReplace ms val <*> tryReplace ms ty
+tryReplaceBinder ms (PVTy fc c ty)
+    = PVTy fc c <$> tryReplace ms ty
+
 tryReplace ms (Local _ _ idx p) = lookupMatch idx p ms
 tryReplace ms (Ref fc nt n) = pure (Ref fc nt n)
 tryReplace ms (Meta fc n i as)
     = do as' <- traverse (tryReplace ms) as
          pure (Meta fc n i as')
 tryReplace ms (Bind fc x b sc)
-    = Nothing -- TODO: can't do this yet... need to be able to weaken ms
-              -- Rules are unlikely to have binders usually but we should
-              -- still support it eventually
+    = do let ms' = Match _ First (Local fc Nothing _ First) (weaken ms)
+         Bind fc x <$> tryReplaceBinder ms b <*> tryReplace ms' sc
 tryReplace ms (App fc f a)
     = do f' <- tryReplace ms f
          a' <- tryReplace ms a
