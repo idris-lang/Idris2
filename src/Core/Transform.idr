@@ -1,6 +1,6 @@
 module Core.Transform
 
-import Core.Context
+import Core.Context.Log
 import Core.Env
 
 import Libraries.Data.NameMap
@@ -96,17 +96,23 @@ tryApply trans@(MkTransform {vars} n _ lhs rhs) tm
                  _ => Nothing
 
 covering
-apply : List Transform -> Term vars -> (Bool, Term vars)
-apply [] tm = (False, tm)
+apply : {vars : _} ->
+        {auto c : Ref Ctxt Defs} ->
+        List Transform -> Term vars -> Core (Bool, Term vars)
+apply [] tm = pure (False, tm)
 apply (t :: ts) tm
     = case tryApply t tm of
            Nothing => apply ts tm
-           Just res => (True, res)
+           Just res => do let nm = transformName t
+                          logTerm "transform" 10 "Transform \{show nm} applied successfully to" tm
+                          logTerm "transform" 10 "Result of transform \{show nm}" res
+                          pure (True, res)
 
 data Upd : Type where
 
 covering
-trans : {auto c : Ref Ctxt Defs} ->
+trans : {vars : _} ->
+        {auto c : Ref Ctxt Defs} ->
         {auto u : Ref Upd Bool} ->
         Env Term vars -> List (FC, Term vars) -> Term vars ->
         Core (Term vars)
@@ -115,7 +121,7 @@ trans env stk (Ref fc Func fn)
          case lookup fn (transforms defs) of
               Nothing => pure (unload stk (Ref fc Func fn))
               Just ts => do let fullapp = unload stk (Ref fc Func fn)
-                            let (u, tm') = apply ts fullapp
+                            (u, tm') <- apply ts fullapp
                             update Upd (|| u)
                             pure tm'
 trans env stk (Meta fc n i args)
@@ -141,7 +147,8 @@ trans env stk (TForce fc r tm)
 trans env stk tm = pure $ unload stk tm
 
 covering
-transLoop : {auto c : Ref Ctxt Defs} ->
+transLoop : {vars : _} ->
+            {auto c : Ref Ctxt Defs} ->
             Nat -> Env Term vars -> Term vars -> Core (Term vars)
 transLoop Z env tm = pure tm
 transLoop (S k) env tm
@@ -155,7 +162,8 @@ transLoop (S k) env tm
 
 export
 covering
-applyTransforms : {auto c : Ref Ctxt Defs} ->
+applyTransforms : {vars : _} ->
+                  {auto c : Ref Ctxt Defs} ->
                   Env Term vars -> Term vars -> Core (Term vars)
 applyTransforms env tm
     = do resolveTransforms
