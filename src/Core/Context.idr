@@ -380,6 +380,10 @@ Show BuiltinType where
     show IntegerToNatural = "IntegerToNatural"
 
 export
+transformName : Transform -> Name
+transformName (MkTransform n _ _ _) = n
+
+export
 getFnName : Transform -> Maybe Name
 getFnName (MkTransform _ _ app _)
     = case getFn app of
@@ -987,13 +991,13 @@ HasNames GlobalDef where
 
 export
 HasNames Transform where
+  -- The `transform` rule name is used only for logging, so we leave it unchanged.
+  -- Also, it does not correspond to a global definition, so `resolved` cannot resolve it.
   full gam (MkTransform n env lhs rhs)
-      = pure $ MkTransform !(full gam n) !(full gam env)
-                           !(full gam lhs) !(full gam rhs)
+      = MkTransform n <$> full gam env <*> full gam lhs <*> full gam rhs
 
   resolved gam (MkTransform n env lhs rhs)
-      = pure $ MkTransform !(resolved gam n) !(resolved gam env)
-                           !(resolved gam lhs) !(resolved gam rhs)
+      = MkTransform n <$> resolved gam env <*> resolved gam lhs <*> resolved gam rhs
 
 -- Return all the currently defined names
 export

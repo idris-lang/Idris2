@@ -114,6 +114,9 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed name clashes between local variables and pattern variables in `with`
   clauses inside local blocks (#2983).
 * Fixed implicit bindings in local definitions (#2521).
+* Fixed cases where `%transform` rules were not applied (#3944).
+* Fixed nested arguments in `%transform` rule left-hand sides being erased (#397).
+* Added support for binders in right-hand sides of `%transform` rules.
 
 ### Building/Packaging changes
 

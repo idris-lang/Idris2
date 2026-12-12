@@ -1,8 +1,9 @@
 module Core.Transform
 
-import Core.Context
+import Core.Context.Log
 import Core.Env
 
+import Libraries.Data.List.SizeOf
 import Libraries.Data.NameMap
 
 %default total
@@ -16,6 +17,11 @@ data MatchVars : Scope -> Scope -> Type where
      None : MatchVars lhsvars vs
      Match : (idx : Nat) -> (0 p : IsVar n idx lhsvars) -> Term vs ->
              MatchVars lhsvars vs -> MatchVars lhsvars vs
+
+weaken : MatchVars lhsvars vs -> MatchVars (n :: lhsvars) (n :: vs)
+weaken None = None
+weaken (Match idx p val rest) =
+  Match _ (weakenIsVar (suc zero) p) (weaken val) (weaken rest)
 
 lookupMatch : (idx : Nat) -> (0 p : IsVar n idx lhsvars) -> MatchVars lhsvars vs ->
               Maybe (Term vs)
@@ -50,15 +56,37 @@ match ms x y
 
 covering
 tryReplace : MatchVars vars vs -> Term vars -> Maybe (Term vs)
+
+covering
+tryReplacePiInfo : MatchVars vars vs -> PiInfo (Term vars) -> Maybe (PiInfo (Term vs))
+tryReplacePiInfo ms Explicit = pure Explicit
+tryReplacePiInfo ms Implicit = pure Implicit
+tryReplacePiInfo ms AutoImplicit = pure AutoImplicit
+tryReplacePiInfo ms (DefImplicit def) = DefImplicit <$> tryReplace ms def
+
+covering
+tryReplaceBinder : MatchVars vars vs -> Binder (Term vars) -> Maybe (Binder (Term vs))
+tryReplaceBinder ms (Lam fc c p ty)
+    = Lam fc c <$> tryReplacePiInfo ms p <*> tryReplace ms ty
+tryReplaceBinder ms (Let fc c val ty)
+    = Let fc c <$> tryReplace ms val <*> tryReplace ms ty
+tryReplaceBinder ms (Pi fc c p ty)
+    = Pi fc c <$> tryReplacePiInfo ms p <*> tryReplace ms ty
+tryReplaceBinder ms (PVar fc c p ty)
+    = PVar fc c <$> tryReplacePiInfo ms p <*> tryReplace ms ty
+tryReplaceBinder ms (PLet fc c val ty)
+    = PLet fc c <$> tryReplace ms val <*> tryReplace ms ty
+tryReplaceBinder ms (PVTy fc c ty)
+    = PVTy fc c <$> tryReplace ms ty
+
 tryReplace ms (Local _ _ idx p) = lookupMatch idx p ms
 tryReplace ms (Ref fc nt n) = pure (Ref fc nt n)
 tryReplace ms (Meta fc n i as)
     = do as' <- traverse (tryReplace ms) as
          pure (Meta fc n i as')
 tryReplace ms (Bind fc x b sc)
-    = Nothing -- TODO: can't do this yet... need to be able to weaken ms
-              -- Rules are unlikely to have binders usually but we should
-              -- still support it eventually
+    = do let ms' = Match _ First (Local fc Nothing _ First) (weaken ms)
+         Bind fc x <$> tryReplaceBinder ms b <*> tryReplace ms' sc
 tryReplace ms (App fc f a)
     = do f' <- tryReplace ms f
          a' <- tryReplace ms a
@@ -96,17 +124,23 @@ tryApply trans@(MkTransform {vars} n _ lhs rhs) tm
                  _ => Nothing
 
 covering
-apply : List Transform -> Term vars -> (Bool, Term vars)
-apply [] tm = (False, tm)
+apply : {vars : _} ->
+        {auto c : Ref Ctxt Defs} ->
+        List Transform -> Term vars -> Core (Bool, Term vars)
+apply [] tm = pure (False, tm)
 apply (t :: ts) tm
     = case tryApply t tm of
            Nothing => apply ts tm
-           Just res => (True, res)
+           Just res => do let nm = transformName t
+                          logTerm "transform" 10 "Transform \{show nm} applied successfully to" tm
+                          logTerm "transform" 10 "Result of transform \{show nm}" res
+                          pure (True, res)
 
 data Upd : Type where
 
 covering
-trans : {auto c : Ref Ctxt Defs} ->
+trans : {vars : _} ->
+        {auto c : Ref Ctxt Defs} ->
         {auto u : Ref Upd Bool} ->
         Env Term vars -> List (FC, Term vars) -> Term vars ->
         Core (Term vars)
@@ -115,7 +149,7 @@ trans env stk (Ref fc Func fn)
          case lookup fn (transforms defs) of
               Nothing => pure (unload stk (Ref fc Func fn))
               Just ts => do let fullapp = unload stk (Ref fc Func fn)
-                            let (u, tm') = apply ts fullapp
+                            (u, tm') <- apply ts fullapp
                             update Upd (|| u)
                             pure tm'
 trans env stk (Meta fc n i args)
@@ -141,7 +175,8 @@ trans env stk (TForce fc r tm)
 trans env stk tm = pure $ unload stk tm
 
 covering
-transLoop : {auto c : Ref Ctxt Defs} ->
+transLoop : {vars : _} ->
+            {auto c : Ref Ctxt Defs} ->
             Nat -> Env Term vars -> Term vars -> Core (Term vars)
 transLoop Z env tm = pure tm
 transLoop (S k) env tm
@@ -155,7 +190,8 @@ transLoop (S k) env tm
 
 export
 covering
-applyTransforms : {auto c : Ref Ctxt Defs} ->
+applyTransforms : {vars : _} ->
+                  {auto c : Ref Ctxt Defs} ->
                   Env Term vars -> Term vars -> Core (Term vars)
 applyTransforms env tm
     = do resolveTransforms

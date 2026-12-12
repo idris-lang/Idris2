@@ -7,7 +7,7 @@ LOG specialise:5: Attempting to specialise:
 ((Main.smult (Prelude.Types.S m)) n) = ((((Prelude.Num.(+) [ty = Prelude.Types.Nat]) [__con = Prelude.Types.Num implementation at Prelude.Types:1]) n) ((Main.smult m) n))
 LOG specialise:5: New patterns for _PE.PE_smult_1:
 (_PE.PE_smult_1 ${_pe:1}) = (($resolved1 (Prelude.Types.S (Prelude.Types.S (Prelude.Types.S Prelude.Types.Z)))) {_pe:1})
-LOG specialise:5: New RHS: (Prelude.Types.plus {_pe:1}[0] (Prelude.Types.plus {_pe:1}[0] {_pe:1}[0]))
+LOG specialise:5: New RHS: (Prelude.Types.+ {_pe:1}[0] (Prelude.Types.+ {_pe:1}[0] {_pe:1}[0]))
 LOG specialise:5: Already specialised _PE.PE_smult_1
 /* Main.main : IO () */
 function Main_main($0) {
@@ -24,7 +24,7 @@ LOG specialise:5: New patterns for _PE.PE_fold_1:
 (((_PE.PE_fold_1 [a = a]) alg) ((Desc.MkMu [d = ((Desc.Sum Desc.Stop) ((Desc.Prod Desc.Rec) Desc.Rec))]) t)) = (alg (((((Desc.fmap [b = a]) [a = ?]) ((Desc.Sum Desc.Stop) ((Desc.Prod Desc.Rec) Desc.Rec))) ((Builtin.assert_total [a = ?]) (((Desc.fold [a = a]) [d = ((Desc.Sum Desc.Stop) ((Desc.Prod Desc.Rec) Desc.Rec))]) alg))) t))
 LOG specialise:5: Already specialised _PE.PE_fold_1
 LOG specialise:5: Already specialised _PE.PE_fold_1
-LOG specialise:5: New RHS: (alg[0] (Prelude.Types.bimap (Builtin.Pair a[1] a[1]) (Builtin.Pair (Desc.Mu (Desc.Sum Desc.Stop (Desc.Prod Desc.Rec Desc.Rec))) (Desc.Mu (Desc.Sum Desc.Stop (Desc.Prod Desc.Rec Desc.Rec)))) Builtin.Unit Builtin.Unit (Prelude.Basics.id Builtin.Unit) \({arg:4} : (Builtin.Pair (Desc.Mu (Desc.Sum Desc.Stop (Desc.Prod Desc.Rec Desc.Rec))) (Desc.Mu (Desc.Sum Desc.Stop (Desc.Prod Desc.Rec Desc.Rec))))) => (Prelude.Types.bimap a[2] (Desc.Mu (Desc.Sum Desc.Stop (Desc.Prod Desc.Rec Desc.Rec))) a[2] (Desc.Mu (Desc.Sum Desc.Stop (Desc.Prod Desc.Rec Desc.Rec))) (_PE.PE_fold_1 a[2] alg[1]) (_PE.PE_fold_1 a[2] alg[1]) {arg:4}[0]) t[2]))
+LOG specialise:5: New RHS: (alg[0] (Prelude.Types.bimap [__] [__] [__] [__] (Prelude.Basics.id [__]) (Prelude.Types.bimap [__] [__] [__] [__] (Builtin.assert_total ({arg:3} : (Desc.Mu (Desc.Sum Desc.Stop (Desc.Prod Desc.Rec Desc.Rec)))) -> a[2] (_PE.PE_fold_1 a[1] alg[0])) (Builtin.assert_total ({arg:3} : (Desc.Mu (Desc.Sum Desc.Stop (Desc.Prod Desc.Rec Desc.Rec)))) -> a[2] (_PE.PE_fold_1 a[1] alg[0]))) t[2]))
 LOG specialise:5: Already specialised _PE.PE_fold_1
 1/1: Building Desc2 (Desc2.idr)
 LOG specialise.declare:5: Specialising Main.fold ($resolved1) -> _PE.PE_fold_1 by (0, Static Prelude.Types.Nat), (1, Static Prelude.Basics.List), (2, Static (Prelude.Interfaces.MkFunctor Prelude.Basics.List \{0 b : Type} => \{0 a : Type} => \(func : ({arg:1} : a[0]) -> b[2]) => \({arg:2} : (Prelude.Basics.List a[1])) => (Prelude.Types.List.mapImpl b[3] a[2] func[1] {arg:2}[0]))), (3, Dynamic)
@@ -40,11 +40,11 @@ LOG specialise:5: Attempting to specialise:
 LOG specialise:5: New patterns for _PE.PE_fold_2:
 ((_PE.PE_fold_2 alg) ((Main.MkMu [f = Prelude.Basics.List]) t)) = (alg ((((((Prelude.Interfaces.(<$>) [b = Prelude.Types.Nat]) [a = (Main.Mu Prelude.Basics.List)]) [f = Prelude.Basics.List]) [{conArg:1} = ((Prelude.Interfaces.MkFunctor [f = Prelude.Basics.List]) (%lam Rig0 Implicit (Just b) %type (%lam Rig0 Implicit (Just a) %type (%lam RigW Explicit (Just func) (%pi RigW Explicit (Just {arg:1}) a b) (%lam RigW Explicit (Just {arg:2}) (Prelude.Basics.List a) (((((Prelude.Types.List.mapAppend [a = a]) [b = b]) (Prelude.Basics.Lin [a = b])) func) {arg:2}))))))]) ((((Main.fold [a = Prelude.Types.Nat]) [f = Prelude.Basics.List]) [fun = ((Prelude.Interfaces.MkFunctor [f = Prelude.Basics.List]) (%lam Rig0 Implicit (Just b) %type (%lam Rig0 Implicit (Just a) %type (%lam RigW Explicit (Just func) (%pi RigW Explicit (Just {arg:1}) a b) (%lam RigW Explicit (Just {arg:2}) (Prelude.Basics.List a) (((((Prelude.Types.List.mapAppend [a = a]) [b = b]) (Prelude.Basics.Lin [a = b])) func) {arg:2}))))))]) alg)) t))
 LOG specialise:5: Already specialised _PE.PE_fold_2
-LOG specialise:5: New RHS: (alg[0] (Prelude.Types.List.mapAppend (Main.Mu Prelude.Basics.List) Prelude.Types.Nat (Prelude.Basics.Lin Prelude.Types.Nat) (_PE.PE_fold_2 alg[0]) t[1]))
+LOG specialise:5: New RHS: (alg[0] (Prelude.Interfaces.(<$>) Prelude.Types.Nat (Main.Mu Prelude.Basics.List) Prelude.Basics.List (Prelude.Interfaces.MkFunctor Prelude.Basics.List \{0 b : Type} => \{0 a : Type} => \(func : ({arg:1} : a[0]) -> b[2]) => \({arg:2} : (Prelude.Basics.List a[1])) => (Prelude.Types.List.mapAppend a[2] b[3] (Prelude.Basics.Lin b[3]) func[1] {arg:2}[0])) (_PE.PE_fold_2 alg[0]) t[1]))
 LOG specialise:5: Already specialised _PE.PE_fold_2
-LOG specialise:5: New RHS: (alg[0] (Prelude.Types.List.mapAppend (Main.Mu Prelude.Basics.List) Prelude.Types.Nat (Prelude.Basics.Lin Prelude.Types.Nat) (_PE.PE_fold_2 alg[0]) t[1]))
+LOG specialise:5: New RHS: (alg[0] (Prelude.Interfaces.(<$>) Prelude.Types.Nat (Main.Mu Prelude.Basics.List) Prelude.Basics.List (Prelude.Interfaces.MkFunctor Prelude.Basics.List \{0 b : Type} => \{0 a : Type} => \(func : ({arg:1} : a[0]) -> b[2]) => \({arg:2} : (Prelude.Basics.List a[1])) => (Prelude.Types.List.mapTR b[3] a[2] func[1] {arg:2}[0])) (_PE.PE_fold_2 alg[0]) t[1]))
 LOG specialise:5: Already specialised _PE.PE_fold_1
-LOG specialise:5: New RHS: (alg[0] (Prelude.Types.List.mapAppend (Main.Mu Prelude.Basics.List) Prelude.Types.Nat (Prelude.Basics.Lin Prelude.Types.Nat) (_PE.PE_fold_2 alg[0]) t[1]))
+LOG specialise:5: New RHS: (alg[0] (Prelude.Interfaces.(<$>) Prelude.Types.Nat (Main.Mu Prelude.Basics.List) Prelude.Basics.List (Prelude.Interfaces.MkFunctor Prelude.Basics.List \{0 b : Type} => \{0 a : Type} => \(func : ({arg:1} : a[0]) -> b[2]) => \({arg:2} : (Prelude.Basics.List a[1])) => (Prelude.Types.List.mapTR b[3] a[2] func[1] {arg:2}[0])) (_PE.PE_fold_2 alg[0]) t[1]))
 LOG specialise:5: Already specialised _PE.PE_fold_1
 1/1: Building Identity (Identity.idr)
 LOG specialise.declare:5: Specialising Main.identity ($resolved1) -> _PE.PE_identity_1 by (0, Static Prelude.Types.Nat), (1, Dynamic)
