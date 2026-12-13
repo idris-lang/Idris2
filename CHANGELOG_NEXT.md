@@ -114,6 +114,7 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed name clashes between local variables and pattern variables in `with`
   clauses inside local blocks (#2983).
 * Fixed implicit bindings in local definitions (#2521).
+* Fix: Exit non-zero when post-session code generation or the build fails
 
 ### Building/Packaging changes
 
