@@ -12,4 +12,4 @@ Idris2_Value *idris2_tailcall_apply_closure(Idris2_Value *_clos,
                                             Idris2_Value *arg);
 Idris2_Value *idris2_trampoline(Idris2_Value *closure);
 
-int idris2_extractInt(Idris2_Value *);
+int64_t idris2_extractInt(Idris2_Value *);
