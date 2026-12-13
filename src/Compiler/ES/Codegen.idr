@@ -19,6 +19,7 @@ import Idris.Pretty.Annotations
 import Idris.Syntax
 import Idris.Doc.String
 
+import Data.String
 import Data.Vect
 
 --------------------------------------------------------------------------------
@@ -834,6 +835,6 @@ compileToES c s cg tm ccTypes = do
 
   -- complete preamble, including content from additional
   -- support files (if any)
-  let pre = showSep "\n" $ static_preamble :: (values $ preamble st)
+  let pre = joinBy "\n" $ static_preamble :: (values $ preamble st)
 
   pure $ fastUnlines [pre,allDecls,main]
