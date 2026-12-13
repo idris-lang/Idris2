@@ -410,7 +410,7 @@ checkClause {vars} mult vis totreq hashit n opts nest env
     = do let envNames = mapMaybe basicName (namesNoLet env)
          let lhsNames = mapMaybe basicName (findIBindVars lhs_in)
          let renames = filter (`elem` envNames) lhsNames
-         let (upds, lhs_bound) = runState [] (renameIBinds renames (envNames ++ lhsNames) lhs_in)
+         let (upds, lhs_bound) = runState [] (renameIBinds renames (toList envNames ++ lhsNames) lhs_in)
          let renames = map (\(old, new) => (UN (Basic old), IVar vfc (UN (Basic new)))) upds
          let wval_raw = substNames [] renames wval_raw
 
