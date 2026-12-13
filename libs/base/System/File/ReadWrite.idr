@@ -175,7 +175,9 @@ readLinesOnto acc offset (More fuel) h
          | True => pure $ Right (True, reverse acc)
        case offset of
             (S offset') => (fSeekLine h *> readLinesOnto acc offset' (More fuel) h) @{Applicative.Compose}
-            0           => (fGetLine h >>= \str => readLinesOnto (str :: acc) 0 fuel h) @{Monad.Compose}
+            0           => do Right str <- fGetLine h
+                                 | Left err => pure (Left err)
+                              readLinesOnto (str :: acc) 0 fuel h
 
 ||| Read a chunk of a file in a line-delimited fashion.
 ||| You can use this function to read an entire file
