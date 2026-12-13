@@ -114,6 +114,7 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed name clashes between local variables and pattern variables in `with`
   clauses inside local blocks (#2983).
 * Fixed implicit bindings in local definitions (#2521).
+* Fixed weighted edit distance for empty strings (name suggestions)
 
 ### Building/Packaging changes
 

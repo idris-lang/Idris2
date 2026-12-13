@@ -511,6 +511,9 @@ jobs:
       - name: Test API 002
         run: cd tests/idris2/api/api002 && ./run "$HOME/.idris2/bin/idris2"
         shell: bash
+      - name: Test API 003
+        run: cd tests/idris2/api/api003 && ./run "$HOME/.idris2/bin/idris2"
+        shell: bash
 
   ######################################################################
   # Testing some libraries on Ubuntu and pack.
