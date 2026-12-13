@@ -1,0 +1,4 @@
+. ../../testutils.sh
+
+idris2 -o toplevel Main.idr
+$VALGRIND ./build/exec/toplevel

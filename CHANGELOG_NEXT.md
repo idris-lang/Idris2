@@ -146,6 +146,8 @@ should target this file (`CHANGELOG_NEXT`).
   library exported the cast helpers as `idris2_cast_String_to_*` while the
   generated code calls `idris2_cast_string_to_*`.
 * Fix missing FFI of Data.Buffer.
+* A top-level definition without arguments is evaluated at its first use and
+  the result is kept, instead of being evaluated again at every use (#3829).
 
 #### Chez Backend
 

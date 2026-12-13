@@ -812,6 +812,37 @@ createCFunctions : {auto c : Ref Ctxt Defs}
                 -> Name
                 -> ANFDef
                 -> Core ()
+createCFunctions n (MkAFun [] anf) = do
+    -- A zero-argument definition is evaluated at its first use and its value
+    -- kept: `NAME` hands out the value, `NAME_idris2_init` computes it.
+    -- The kept reference is never released, so the value is never unique
+    -- and is never updated in place or freed by one of its users.
+    -- A use from inside the computation itself runs it again, as a plain
+    -- function would.
+    let cn = cName !(getFullName n)
+    let fn = "Idris2_Value *\{cn}(void)"
+    update FunctionDefinitions $ \otherDefs => (fn ++ ";\n") :: otherDefs
+    emit EmptyFC "static Idris2_Value *\{cn}_idris2_init(void)"
+    emit EmptyFC "{"
+    increaseIndentation
+    _ <- newRef EnvTracker (MkEnv empty empty)
+    emit EmptyFC $ "return \{!(cStatementsFromANF anf InTailPosition)};"
+    decreaseIndentation
+    emit EmptyFC  "}\n"
+    emit EmptyFC fn
+    emit EmptyFC "{"
+    increaseIndentation
+    emit EmptyFC "static int evaluated = 0;"
+    emit EmptyFC "static Idris2_Value *value = NULL;"
+    emit EmptyFC "if (!evaluated) {"
+    emit EmptyFC "    value = idris2_trampoline(\{cn}_idris2_init());"
+    emit EmptyFC "    evaluated = 1;"
+    emit EmptyFC "}"
+    emit EmptyFC "return idris2_newReference(value);"
+    decreaseIndentation
+    emit EmptyFC  "}\n"
+    emit EmptyFC  ""
+
 createCFunctions n (MkAFun args anf) = do
     let nargs = length args
     let fn = "Idris2_Value *\{cName !(getFullName n)}"
