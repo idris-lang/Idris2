@@ -113,9 +113,9 @@ mutual
       quickConvArg (NDCon _ _ t _ _) (NDCon _ _ t' _ _) = t == t'
       quickConvArg (NTCon _ n _ _) (NTCon _ n' _ _) = n == n'
       quickConvArg (NAs _ _ _ t) (NAs _ _ _ t') = quickConvArg t t'
-      quickConvArg (NDelayed _ _ t) (NDelayed _ _ t') = quickConvArg t t'
-      quickConvArg (NDelay {}) (NDelay {}) = True
-      quickConvArg (NForce _ _ t _) (NForce _ _ t' _) = quickConvArg t t'
+      quickConvArg (NDelayed _ r t) (NDelayed _ r' t') = compatible r r' && quickConvArg t t'
+      quickConvArg (NDelay _ r _ _) (NDelay _ r' _ _) = compatible r r'
+      quickConvArg (NForce _ r t _) (NForce _ r' t' _) = compatible r r' && quickConvArg t t'
       quickConvArg (NPrimVal _ c) (NPrimVal _ c') = c == c'
       quickConvArg (NType {}) (NType {}) = True
       quickConvArg (NErased {}) _ = True

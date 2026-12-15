@@ -26,6 +26,10 @@ count p [] = 0
 count p (v :: xs)
     = if p == varIdx v then 1 + count p xs else count p xs
 
+undot : NF vars -> NF vars
+undot (NErased _ (Dotted tm)) = tm
+undot tm = tm
+
 mutual
   updateHoleUsageArgs : {0 vars : _} ->
                         {auto c : Ref Ctxt Defs} ->
@@ -324,10 +328,6 @@ mutual
            throw (GenericMsg fc ("Linearity checking failed on " ++ show !(toFullNames f) ++
                  " (" ++ show !(toFullNames tfty) ++ " not a function type)"))
 
-      undot : NF vars -> NF vars
-      undot (NErased _ (Dotted tm)) = tm
-      undot tm = tm
-
   lcheck rig erase env (As fc s as pat)
       = do log "quantity" 15 "lcheck As"
            (as', _, _) <- lcheck rig erase env as
@@ -346,7 +346,7 @@ mutual
       = do log "quantity" 15 "lcheck Force"
            (val', gty, u) <- lcheck rig erase env val
            tynf <- getNF gty
-           case tynf of
+           case undot tynf of
                 NDelayed _ r narg
                     => do defs <- get Ctxt
                           pure (TForce fc r val', glueBack defs env narg, u)
