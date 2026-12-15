@@ -7,10 +7,10 @@ import public Core.Options
 
 import TTImp.TTImp
 
+import public Idris.Syntax.Pragmas
+
 import Data.SortedMap
 import Data.String
-
-import public Idris.Syntax.Pragmas
 
 import Libraries.Data.ANameMap
 import Libraries.Data.NameMap

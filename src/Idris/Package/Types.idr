@@ -2,10 +2,13 @@ module Idris.Package.Types
 
 import Core.FC
 import Core.Name.Namespace
+
+import Idris.Version
+
 import Data.List
 import Data.Maybe
 import Data.String
-import Idris.Version
+
 import Libraries.Text.PrettyPrint.Prettyprinter
 import Libraries.Text.PrettyPrint.Prettyprinter.Util
 
