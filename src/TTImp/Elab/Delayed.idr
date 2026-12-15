@@ -30,11 +30,10 @@ mkClosedElab {vars = x :: vars} fc (b :: env) elab
               let b' = newBinder b
               pure (Bind fc x b' sc', gErased fc))
   where
-    -- in 'abstractEnvType' we get a Pi binder (so we'll need a Lambda) for
-    -- everything except 'Let', so make the appropriate corresponding binder
-    -- here
+    -- in 'abstractFullEnvType' we get a Pi binder (so we'll need a Lambda)
+    -- for every environment variable, so make the appropriate corresponding
+    -- binder here
     newBinder : Binder (Term vars) -> Binder (Term vars)
-    newBinder b@(Let {}) = b
     newBinder b = Lam (binderLoc b) (multiplicity b) Explicit (binderType b)
 
 deeper : {auto e : Ref EST (EState vars)} ->

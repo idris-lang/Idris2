@@ -496,7 +496,7 @@ newDelayed : {vars : _} ->
              Env Term vars -> Name ->
              (ty : Term vars) -> Core (Int, Term vars)
 newDelayed {vars} fc rig env n ty
-    = do let hty = abstractEnvType fc env ty
+    = do let hty = abstractFullEnvType fc env ty
          let hole = newDef fc n rig Scope.empty hty (specified Public) Delayed
          idx <- addDef n hole
          log "unify.delay" 10 $ "Added delayed elaborator " ++ show (n, idx)
@@ -504,7 +504,7 @@ newDelayed {vars} fc rig env n ty
          pure (idx, Meta fc n idx envArgs)
   where
     envArgs : List (Term vars)
-    envArgs = let args = reverse (mkConstantAppArgs {done = Scope.empty} False fc env [<]) in
+    envArgs = let args = reverse (mkConstantAppArgs {done = Scope.empty} True fc env [<]) in
                   rewrite sym (appendNilRightNeutral vars) in args
 
 export
