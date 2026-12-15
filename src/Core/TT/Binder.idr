@@ -116,6 +116,13 @@ isLet (Let {}) = True
 isLet _ = False
 
 export
+isPatternBinder : Binder a -> Bool
+isPatternBinder (PVar {}) = True
+isPatternBinder (PVTy {}) = True
+isPatternBinder (PLet {}) = True
+isPatternBinder _ = False
+
+export
 binderLoc : Binder tm -> FC
 binderLoc (Lam fc _ x ty) = fc
 binderLoc (Let fc _ val ty) = fc
