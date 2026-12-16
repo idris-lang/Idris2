@@ -121,6 +121,7 @@ should target this file (`CHANGELOG_NEXT`).
   holes in default values are solved, and mismatched defaults are rejected.
 * Fixed unsolved holes when inserting lambdas for default implicit arguments.
 * Made implicit lambda arguments compatible with default implicits.
+* Fixed source locations in error messages for inserted implicit lambdas (#3533).
 
 ### Building/Packaging changes
 
