@@ -1,5 +1,6 @@
 . ../../../testutils.sh
 
 check InferDefaultValue.idr
+check UnifyDefaultWithImplicit.idr
 idris2 InferPiWithDefault.idr < input
 check MismatchDefaultValue.idr
