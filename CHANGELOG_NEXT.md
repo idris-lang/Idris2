@@ -126,6 +126,8 @@ should target this file (`CHANGELOG_NEXT`).
 * Added a check that the type of a case expression matches the expected type (#2354).
 * Fixed checking of lambdas with default implicit arguments:
   holes in default values are solved, and mismatched defaults are rejected.
+* Fixed unsolved holes when inserting lambdas for default implicit arguments.
+* Made implicit lambda arguments compatible with default implicits.
 
 ### Building/Packaging changes
 
