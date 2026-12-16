@@ -119,6 +119,8 @@ should target this file (`CHANGELOG_NEXT`).
   and being usable in source code (#3960).
 * Fixed checking of lambdas with default implicit arguments:
   holes in default values are solved, and mismatched defaults are rejected.
+* Fixed unsolved holes when inserting lambdas for default implicit arguments.
+* Made implicit lambda arguments compatible with default implicits.
 
 ### Building/Packaging changes
 
