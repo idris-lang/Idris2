@@ -64,10 +64,11 @@ insertImpLam {vars} env tm (Just ty) = bindLam tm ty
     bindLamTm : RawImp -> Term vs -> Core (Maybe RawImp)
 
     tryInsertImpLam : RawImp -> Term vs -> Core (Maybe RawImp)
-    tryInsertImpLam tm exp@(Bind fc n (Pi _ c b _) sc)
+    tryInsertImpLam tm exp@(Bind _ n (Pi _ c b _) sc)
         = if isImplicit b
              then do n' <- genVarName (nameRoot n)
                      sc' <- bindLamTm tm sc
+                     let fc = getFC tm
                      pure $ ILam fc c (toRawImpPiInfo fc b) (Just n') (Implicit fc False) <$> sc'
              else tryDecide tm exp
     tryInsertImpLam tm exp = tryDecide tm exp
@@ -81,10 +82,11 @@ insertImpLam {vars} env tm (Just ty) = bindLam tm ty
     bindLamNF : RawImp -> NF vars -> Core RawImp
 
     tryInsertImpLamNF : RawImp -> NF vars -> Core RawImp
-    tryInsertImpLamNF tm exp@(NBind fc n (Pi _ c b _) sc)
+    tryInsertImpLamNF tm exp@(NBind _ n (Pi _ c b _) sc)
         = if isImplicit b
              then do defs <- get Ctxt
                      n' <- genVarName (nameRoot n)
+                     let fc = getFC tm
                      sctm <- sc defs (toClosure defaultOpts env (Ref fc Bound n'))
                      sc' <- bindLamNF tm sctm
                      pure $ ILam fc c (toRawImpPiInfo fc b) (Just n') (Implicit fc False) sc'
