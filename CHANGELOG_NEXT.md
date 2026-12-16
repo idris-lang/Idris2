@@ -117,6 +117,8 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed weighted edit distance for empty strings (name suggestions)
 * Fixed generated names from record updates leaking into hole contexts
   and being usable in source code (#3960).
+* Fixed checking of lambdas with default implicit arguments:
+  holes in default values are solved, and mismatched defaults are rejected.
 
 ### Building/Packaging changes
 
