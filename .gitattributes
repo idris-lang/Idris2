@@ -1,1 +1,5 @@
 bootstrap/idris2_app/* linguist-generated
+
+# Automatically merge concurrent changelog entries
+CHANGELOG.md merge=union
+CHANGELOG_NEXT.md merge=union
