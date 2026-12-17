@@ -149,6 +149,7 @@ should target this file (`CHANGELOG_NEXT`).
   library exported the cast helpers as `idris2_cast_String_to_*` while the
   generated code calls `idris2_cast_string_to_*`.
 * Fix missing FFI of Data.Buffer.
+* Correct widths and tags in the support/refc/casts.h cast macros
 
 #### Chez Backend
 
