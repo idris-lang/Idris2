@@ -39,9 +39,9 @@ getNames {} = pure empty
 
 data Rec : Type where
      Field : Maybe Name -> -- implicit argument name, if any
-             String -> RawImp -> Rec -- field name on left, value on right
+             Name -> RawImp -> Rec -- field name on left, value on right
      Constr : Maybe Name -> -- implicit argument name, if any
-              Name -> List (String, Rec) -> Rec
+              Name -> List (Name, Rec) -> Rec
 
 covering
 Show Rec where
@@ -52,8 +52,8 @@ Show Rec where
 
 toLHS' : FC -> Rec -> (Maybe Name, RawImp)
 toLHS' loc (Field mn@(Just _) n _)
-    = (mn, IAs loc (virtualiseFC loc) UseRight (UN $ Basic n) (Implicit loc True))
-toLHS' loc (Field mn n _) = (mn, IBindVar (virtualiseFC loc) (UN $ Basic n))
+    = (mn, IAs loc (virtualiseFC loc) UseRight n (Implicit loc True))
+toLHS' loc (Field mn n _) = (mn, IBindVar (virtualiseFC loc) n)
 toLHS' loc (Constr mn con args)
     = let args' = map (toLHS' loc . snd) args in
           (mn, gapply (IVar loc con) args')
@@ -78,37 +78,30 @@ findConName defs tyn
 
 findFieldsAndTypeArgs : {auto c : Ref Ctxt Defs} ->
                         Defs -> Name ->
-                        Core $ Maybe (List (String, Maybe Name, Maybe Name), SortedSet Name)
+                        Core $ Maybe (List (Name, Maybe Name, Maybe Name), SortedSet Name)
 findFieldsAndTypeArgs defs con
     = case !(lookupTyExact con (gamma defs)) of
            Just t => pure (Just !(getExpNames empty [] !(nf defs Env.empty t)))
            _ => pure Nothing
   where
     getExpNames : SortedSet Name ->
-                  List (String, Maybe Name, Maybe Name) ->
+                  List (Name, Maybe Name, Maybe Name) ->
                   ClosedNF ->
-                  Core (List (String, Maybe Name, Maybe Name), SortedSet Name)
+                  Core (List (Name, Maybe Name, Maybe Name), SortedSet Name)
     getExpNames names expNames (NBind fc x (Pi _ _ p ty) sc)
         = do let imp = case p of
                             Explicit => Nothing
                             _ => Just x
              nfty <- evalClosure defs ty
              let names = !(getNames defs nfty) `union` names
-             let expNames = (nameRoot x, imp, getRecordType Env.empty nfty) :: expNames
+             let expNames = (x, imp, getRecordType Env.empty nfty) :: expNames
              getExpNames names expNames !(sc defs (toClosure defaultOpts Env.empty (Ref fc Bound x)))
     getExpNames names expNames nfty = pure (reverse expNames, (!(getNames defs nfty) `union` names))
 
-genFieldName : {auto u : Ref UST UState} ->
-               String -> Core String
-genFieldName root
-    = do ust <- get UST
-         put UST ({ nextName $= (+1) } ust)
-         pure (root ++ show (nextName ust))
-
 -- There's probably a generic version of this in the prelude isn't
 -- there?
-replace : String -> Rec ->
-          List (String, Rec) -> List (String, Rec)
+replace : Name -> Rec ->
+          List (Name, Rec) -> List (Name, Rec)
 replace k v [] = []
 replace k v ((k', v') :: vs)
     = if k == k'
@@ -117,8 +110,8 @@ replace k v ((k', v') :: vs)
 
 findPath : {auto c : Ref Ctxt Defs} ->
            {auto u : Ref UST UState} ->
-           FC -> List String -> List String -> Maybe Name ->
-           (String -> RawImp) ->
+           FC -> List Name -> List Name -> Maybe Name ->
+           (Name -> RawImp) ->
            Rec -> Core Rec
 findPath loc [] full tyn val (Field mn lhs _) = pure (Field mn lhs (val lhs))
 findPath loc [] full tyn val rec
@@ -135,17 +128,17 @@ findPath loc (p :: ps) full (Just tyn) val (Field mn n v)
         let rec' = Constr mn con args
         findPath loc (p :: ps) full (Just tyn) val rec'
   where
-    mkArgs : List (String, Maybe Name, Maybe Name) ->
+    mkArgs : List (Name, Maybe Name, Maybe Name) ->
              SortedSet Name ->
-             Core (List (String, Rec))
+             Core (List (Name, Rec))
     mkArgs [] _ = pure []
     mkArgs ((p, imp, _) :: ps) tyArgs
-        = do fldn <- genFieldName p
+        = do fldn <- genVarName $ nameRoot p
              args' <- mkArgs ps tyArgs
              -- If other types depend on that implicit argument, leave it as _ by default
              let arg = case (flip contains tyArgs) <$> imp of
                   Just True => Implicit loc False
-                  _ => IVar (virtualiseFC loc) (UN $ Basic fldn)
+                  _ => IVar (virtualiseFC loc) fldn
              pure ((p, Field imp fldn arg) :: args')
 
 findPath loc (p :: ps) full tyn val (Constr mn con args)
@@ -169,7 +162,7 @@ getSides loc (ISetField path val) tyn orig rec
    = findPath loc path path (Just tyn) (const val) rec
 getSides loc (ISetFieldApp path val) tyn orig rec
    = findPath loc path path (Just tyn)
-      (\n => apply val [IVar (virtualiseFC loc) (UN $ Basic n)]) rec
+      (\n => apply val [IVar (virtualiseFC loc) n]) rec
 
 getAllSides : {auto c : Ref Ctxt Defs} ->
               {auto u : Ref UST UState} ->
@@ -182,8 +175,8 @@ getAllSides loc (u :: upds) tyn orig rec
 
 checkForDuplicates :
   List IFieldUpdate ->
-  (seen, dups : SortedSet (List String)) ->
-  SortedSet (List String)
+  (seen, dups : SortedSet (List Name)) ->
+  SortedSet (List Name)
 checkForDuplicates [] seen dups = dups
 checkForDuplicates (x :: xs) seen dups
   = let path = getFieldUpdatePath x
@@ -209,9 +202,9 @@ recUpdate rigc elabinfo iloc nest env flds rec grecty
            rectynf <- getNF grecty
            let Just rectyn = getRecordType env rectynf
                     | Nothing => throw (RecordTypeNeeded iloc env)
-           fldn <- genFieldName "__fld"
+           fldn <- genVarName "__fld"
            sides <- getAllSides iloc flds rectyn rec
-                                (Field Nothing fldn (IVar vloc (UN $ Basic fldn)))
+                                (Field Nothing fldn (IVar vloc fldn))
            pure $ ICase vloc [] rec (Implicit vloc False) [mkClause sides]
   where
     vloc : FC

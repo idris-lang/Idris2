@@ -227,8 +227,8 @@ mutual
 
   public export
   data PFieldUpdate' : Type -> Type where
-       PSetField : (path : List String) -> PTerm' nm -> PFieldUpdate' nm
-       PSetFieldApp : (path : List String) -> PTerm' nm -> PFieldUpdate' nm
+       PSetField : (path : List Name) -> PTerm' nm -> PFieldUpdate' nm
+       PSetFieldApp : (path : List Name) -> PTerm' nm -> PFieldUpdate' nm
 
   public export
   PDo : Type
@@ -819,8 +819,8 @@ parameters {0 nm : Type} (toName : nm -> Name)
   showPStr (StrLiteral _ str) = show str
   showPStr (StrInterp _ tm) = showPTerm tm
 
-  showUpdate (PSetField p v) = joinBy "." p ++ " = " ++ showPTerm v
-  showUpdate (PSetFieldApp p v) = joinBy "." p ++ " $= " ++ showPTerm v
+  showUpdate (PSetField p v) = joinBy "." (map show p) ++ " = " ++ showPTerm v
+  showUpdate (PSetFieldApp p v) = joinBy "." (map show p) ++ " $= " ++ showPTerm v
 
   showBasicMultiBinder (MkBasicMultiBinder rig names type)
         = "\{showCount rig} \{showNames}: \{showPTerm type}"
@@ -1204,4 +1204,3 @@ Show PDeclNoFC where
   show (PRunElabDecl {}) = "PRunElabDecl"
   show (PDirective {}) = "PDirective"
   show (PBuiltin {}) = "PBuiltin"
-

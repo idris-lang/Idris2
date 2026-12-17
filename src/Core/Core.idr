@@ -131,10 +131,10 @@ data Error : Type where
      AllFailed : List (Maybe Name, Error) -> Error
      RecordTypeNeeded : {vars : _} ->
                         FC -> Env Term vars -> Error
-     DuplicatedRecordUpdatePath : FC -> List (List String) -> Error
-     NotRecordField : FC -> String -> Maybe Name -> Error
+     DuplicatedRecordUpdatePath : FC -> List (List Name) -> Error
+     NotRecordField : FC -> Name -> Maybe Name -> Error
      NotRecordType : FC -> Name -> Error
-     IncompatibleFieldUpdate : FC -> List String -> Error
+     IncompatibleFieldUpdate : FC -> List Name -> Error
      InvalidArgs : {vars : _} ->
                         FC -> Env Term vars -> List Name -> Term vars -> Error
      TryWithImplicits : {vars : _} ->
@@ -310,13 +310,13 @@ Show Error where
   show (DuplicatedRecordUpdatePath fc ps)
       = show fc ++ ":Duplicated record update paths: " ++ show ps
   show (NotRecordField fc fld Nothing)
-      = show fc ++ ":" ++ fld ++ " is not part of a record type"
+      = show fc ++ ":" ++ show fld ++ " is not part of a record type"
   show (NotRecordField fc fld (Just ty))
-      = show fc ++ ":Record type " ++ show ty ++ " has no field " ++ fld
+      = show fc ++ ":Record type " ++ show ty ++ " has no field " ++ show fld
   show (NotRecordType fc ty)
       = show fc ++ ":" ++ show ty ++ " is not a record type"
   show (IncompatibleFieldUpdate fc flds)
-      = show fc ++ ":Field update " ++ joinBy "->" flds ++ " not compatible with other updates"
+      = show fc ++ ":Field update " ++ joinBy "->" (map show flds) ++ " not compatible with other updates"
   show (InvalidArgs fc env ns tm)
      = show fc ++ ":" ++ show ns ++ " are not valid arguments in " ++ show tm
   show (TryWithImplicits fc env imps)
