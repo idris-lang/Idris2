@@ -1,0 +1,4 @@
+1/1: Building Issue3960 (Issue3960.idr)
+Main> Main.hole : Nat
+Main> 
+Bye for now!

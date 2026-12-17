@@ -145,8 +145,8 @@ mutual
 
   public export
   data IFieldUpdate' : Type -> Type where
-       ISetField : (path : List String) -> RawImp' nm -> IFieldUpdate' nm
-       ISetFieldApp : (path : List String) -> RawImp' nm -> IFieldUpdate' nm
+       ISetField : (path : List Name) -> RawImp' nm -> IFieldUpdate' nm
+       ISetFieldApp : (path : List Name) -> RawImp' nm -> IFieldUpdate' nm
   %name IFieldUpdate' upd
 
   public export
@@ -222,8 +222,8 @@ mutual
   export
   covering
   Show nm => Show (IFieldUpdate' nm) where
-    show (ISetField p val) = joinBy "->" p ++ " = " ++ show val
-    show (ISetFieldApp p val) = joinBy "->" p ++ " $= " ++ show val
+    show (ISetField p val) = joinBy "->" (map show p) ++ " = " ++ show val
+    show (ISetFieldApp p val) = joinBy "->" (map show p) ++ " $= " ++ show val
 
   public export
   FnOpt : Type
@@ -542,7 +542,7 @@ getFieldUpdateTerm (ISetFieldApp _ term) = term
 
 
 export
-getFieldUpdatePath : IFieldUpdate' nm -> List String
+getFieldUpdatePath : IFieldUpdate' nm -> List Name
 getFieldUpdatePath (ISetField    path _) = path
 getFieldUpdatePath (ISetFieldApp path _) = path
 

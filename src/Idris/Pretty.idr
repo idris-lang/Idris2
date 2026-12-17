@@ -146,7 +146,7 @@ mutual
   prettyPDo (DoRewrite _ rule) = rewrite_ <+> pretty rule
 
   export
-  prettyFieldPath : List String -> Doc IdrisSyntax
+  prettyFieldPath : List Name -> Doc IdrisSyntax
   prettyFieldPath flds = concatWith (surround $ keyword "->") (pretty0 <$> flds)
 
   prettyPFieldUpdate : PFieldUpdate' KindedName -> Doc IdrisSyntax
