@@ -24,13 +24,23 @@ import Libraries.Data.SnocList.Extra
 %default covering
 
 public export
-EEnv : Scope -> Scope -> Type
-EEnv free = All (\_ => CExp free)
+EEnv : Scope -> Scoped
+EEnv free ds = Subst CExp ds free
 
 namespace EEnv
   public export
   empty : EEnv free Scope.empty
   empty = [<]
+
+public export
+covering
+[ShowEEnv] {free, vars : _} -> Show (EEnv free vars) where
+    show x = "EEnv [" ++ showAll x ++ "]{vars = " ++ show (asList vars) ++ ", free = " ++ show (toList free) ++ "}"
+        where
+            showAll : {free, vars : _} -> EEnv free vars -> String
+            showAll Lin = ""
+            showAll (Lin :< x) = show x
+            showAll (xx :< x) = show x ++ ", " ++ showAll xx
 
 extend : EEnv free vars -> (args : List Name) -> (args' : List (CExp free)) ->
          LengthMatch args args' -> EEnv free (Scope.ext vars args)
@@ -88,6 +98,9 @@ genName n
 refToLocal : Name -> (x : Name) -> CExp vars -> CExp (vars :< x)
 refToLocal x new tm = refsToLocals (Add new x None) tm
 
+refToLocalScope : Name -> (x : Name) -> CCaseScope vars -> CCaseScope (vars :< x)
+refToLocalScope x new tm = refsToLocalsScope (Add new x None) tm
+
 largest : Ord a => a -> List a -> a
 largest x [] = x
 largest x (y :: ys)
@@ -121,11 +134,15 @@ mutual
           largest (maybe 0 (used n) def) (map (usedConst n) alts)
   used _ tm = 0
 
+  usedCaseScope : {free : _} ->
+            {idx : Nat} -> (0 p : IsVar n idx free) -> CCaseScope free -> Int
+  usedCaseScope n (CRHS rhs) = used n rhs
+  usedCaseScope n (CArg x sc) = usedCaseScope (Later n) sc
+
   usedCon : {free : _} ->
             {idx : Nat} -> (0 p : IsVar n idx free) -> CConAlt free -> Int
-  usedCon n (MkConAlt _ _ _ args sc)
-      = let MkVar n' = weakensN (mkSizeOf args) (MkVar n) in
-            used n' sc
+  usedCon n (MkConAlt _ _ _ sc)
+      = usedCaseScope n sc
 
   usedConst : {free : _} ->
               {idx : Nat} -> (0 p : IsVar n idx free) -> CConstAlt free -> Int
@@ -203,7 +220,8 @@ mutual
                 let arity = getArity def
                 let gdefFlags = flags gdef
                 if (Inline `elem` gdefFlags)
-                    && (not (n `elem` rec))
+                    && (not (n `elem` rec)) -- requires putting function name at `eval rec env stk (CApp fc f@(CRef nfc n) args)` to make it work
+                                            -- for mutually recursive invocations
                     && (not (NoInline `elem` gdefFlags))
                    then do ap <- tryApply (n :: rec) stk env def
                            pure $ fromMaybe (unloadApp arity stk (CRef fc n)) ap
@@ -234,10 +252,13 @@ mutual
            -- a name from another module where the job is already done
            defs <- get Ctxt
            Just gdef <- lookupCtxtExact n (gamma defs)
-                | Nothing => do args' <- traverse (eval rec env []) args
+                | Nothing => do -- Passing function name as `n` to determine recursive inlining
+                                args' <- traverse (eval (n :: rec) env []) args
                                 pure (unload stk
                                           (CApp fc (CRef nfc n) args'))
-           eval rec env (!(traverse (eval rec env []) args) ++ stk) f
+           -- Passing function name as `n` to determine recursive inlining
+           args' <- traverse (eval (n :: rec) env []) args
+           eval rec env (args' ++ stk) f
   eval rec env stk (CApp fc f args)
       = eval rec env (!(traverse (eval rec env []) args) ++ stk) f
   eval rec env stk (CCon fc n ci t args)
@@ -284,6 +305,19 @@ mutual
   eval rec env stk (CErased fc) = pure $ unload stk $ CErased fc
   eval rec env stk (CCrash fc str) = pure $ unload stk $ CCrash fc str
 
+  evalScope : {vars, free : _} ->
+            {auto c : Ref Ctxt Defs} ->
+            {auto l : Ref LVar Int} ->
+            FC -> List Name -> EEnv free vars -> Stack free ->
+            CCaseScope (free ++ vars) ->
+            Core (CCaseScope free)
+  evalScope fc rec env stk (CRHS tm) = pure $ CRHS !(eval rec env stk tm)
+  evalScope fc rec env stk (CArg x sc)
+      = do xn <- genName "cv"
+           let env' = env :< CRef fc xn
+           sc' <- evalScope fc rec env' stk sc
+           pure (CArg x (refToLocalScope xn x sc'))
+
   extendLoc : {vars, free : _} ->
               {auto l : Ref LVar Int} ->
               FC -> EEnv free vars -> (args' : Scope) ->
@@ -299,14 +333,8 @@ mutual
             {auto l : Ref LVar Int} ->
             FC -> List Name -> EEnv free vars -> Stack free -> CConAlt (Scope.addInner free vars) ->
             Core (CConAlt free)
-  evalAlt {free} {vars} fc rec env stk (MkConAlt n ci t args sc)
-      = do (bs, env') <- extendLoc fc env (cast args)
-           scEval <- eval rec env' stk $
-                do rewrite appendAssociative free vars (cast args)
-                   rewrite sym $ fishAsSnocAppend (free ++ vars) (args)
-                   sc
-           let sc'' = rewrite snocAppendFishAssociative free Scope.empty args in refsToLocals bs scEval
-           pure $ MkConAlt n ci t args sc''
+  evalAlt {free} {vars} fc rec env stk (MkConAlt n ci t sc)
+      = pure $ MkConAlt n ci t !(evalScope fc rec env stk sc)
 
   evalConstAlt : {vars, free : _} ->
                  {auto c : Ref Ctxt Defs} ->
@@ -315,6 +343,18 @@ mutual
                  Core (CConstAlt free)
   evalConstAlt rec env stk (MkConstAlt c sc)
       = MkConstAlt c <$> eval rec env stk sc
+
+  evalPickedAlt : {vars, free : _} ->
+            {auto c : Ref Ctxt Defs} ->
+            {auto l : Ref LVar Int} ->
+            List Name -> EEnv free vars -> Stack free ->
+            (args : List (CExp free)) ->
+            CCaseScope (free ++ vars) ->
+            Core (Maybe (CExp free))
+  evalPickedAlt rec env stk [] (CRHS tm) = pure $ Just !(eval rec env stk tm)
+  evalPickedAlt rec env stk (a :: args) (CArg x sc)
+      = evalPickedAlt rec (env :< a) stk args sc
+  evalPickedAlt rec env stk _ _ = pure Nothing
 
   pickAlt : {vars, free : _} ->
             {auto c : Ref Ctxt Defs} ->
@@ -325,14 +365,9 @@ mutual
             Core (Maybe (CExp free))
   pickAlt rec env stk (CCon fc n ci t args) [] def
       = traverseOpt (eval rec env stk) def
-  pickAlt {vars} {free} rec env stk con@(CCon fc n ci t args) (MkConAlt n' _ t' args' sc :: alts) def
+  pickAlt {vars} {free} rec env stk con@(CCon fc n ci t args) (MkConAlt n' _ t' sc :: alts) def
       = if matches n t n' t'
-           then case checkLengthMatch args' args of
-                     Nothing => pure Nothing
-                     Just m =>
-                         do let env' = extend env args' args m
-                            pure $ Just !(eval rec env' stk
-                                    (rewrite sym $ snocAppendFishAssociative free vars args' in sc))
+           then evalPickedAlt rec env stk args sc
            else pickAlt rec env stk con alts def
     where
       matches : Name -> Maybe Int -> Name -> Maybe Int -> Bool
@@ -404,9 +439,13 @@ fixArityTm (CConCase fc sc alts def) args
                            !(traverse fixArityAlt alts)
                            !(traverseOpt (\tm => fixArityTm tm []) def)) args
   where
+    fixArityScope : forall vars . CCaseScope vars -> Core (CCaseScope vars)
+    fixArityScope (CRHS tm) = pure $ CRHS !(fixArityTm tm [])
+    fixArityScope (CArg x sc) = pure $ CArg x !(fixArityScope sc)
+
     fixArityAlt : CConAlt vars -> Core (CConAlt vars)
-    fixArityAlt (MkConAlt n ci t a sc)
-        = pure $ MkConAlt n ci t a !(fixArityTm sc [])
+    fixArityAlt (MkConAlt n ci t sc)
+        = pure $ MkConAlt n ci t !(fixArityScope sc)
 fixArityTm (CConstCase fc sc alts def) args
     = pure $ expandToArity Z
               (CConstCase fc !(fixArityTm sc [])
@@ -447,19 +486,6 @@ getNewArgs : {done : _} ->
 getNewArgs [<] = [<]
 getNewArgs (xs :< CRef _ n) = getNewArgs xs :< n
 getNewArgs {done = xs :< x} (sub :< _) = getNewArgs sub :< x
-
--- Move any lambdas in the body of the definition into the lhs list of vars.
--- Annoyingly, the indices will need fixing up because the order in the top
--- level definition goes left to right (i.e. first argument has lowest index,
--- not the highest, as you'd expect if they were all lambdas).
-mergeLambdas : (args : Scope) -> CExp args -> (args' ** CExp args')
-mergeLambdas args (CLam fc x sc)
-    = let (args' ** (s, env, exp')) = getLams zero 0 (Subst.empty {tm = CExp}) (CLam fc x sc)
-          expNs = substs s env exp'
-          newArgs = getNewArgs env
-          expLocs = refsToLocals (mkBounds newArgs) expNs in
-          (_ ** expLocs)
-mergeLambdas args exp = (args ** exp)
 
 ||| Inline all inlinable functions into the given expression.
 ||| @ n the function name
@@ -511,10 +537,14 @@ mutual
   addRefsArgs ds [] = ds
   addRefsArgs ds (a :: as) = addRefsArgs (addRefs ds a) as
 
+  addRefsScope : NameMap Bool -> CCaseScope vars -> NameMap Bool
+  addRefsScope ds (CRHS tm) = addRefs ds tm
+  addRefsScope ds (CArg x sc) = addRefsScope ds sc
+
   addRefsConAlts : NameMap Bool -> List (CConAlt vars) -> NameMap Bool
   addRefsConAlts ds [] = ds
-  addRefsConAlts ds (MkConAlt n _ _ _ sc :: rest)
-      = addRefsConAlts (addRefs (insert n False ds) sc) rest
+  addRefsConAlts ds (MkConAlt n _ _ sc :: rest)
+      = addRefsConAlts (addRefsScope (insert n False ds) sc) rest
 
   addRefsConstAlts : NameMap Bool -> List (CConstAlt vars) -> NameMap Bool
   addRefsConstAlts ds [] = ds
@@ -561,7 +591,7 @@ mergeLamDef n
     = do defs <- get Ctxt
          Just def <- lookupCtxtExact n (gamma defs)
               | Nothing => pure ()
-         let PMDef pi _ _ _ _ = definition def
+         let Function pi _ _ _ = definition def
               | _ => pure ()
          if not (isNil (incrementalCGs !getSession)) &&
                 externalDecl pi -- better keep it at arity 0
