@@ -38,6 +38,11 @@ should target this file (`CHANGELOG_NEXT`).
     and
     light & dark modes.
 
+* Better docs for `Data.List`
+  * Some doc comments were missing example cases, and some example cases were
+    missing an evaluation annotation. The doc comment for `insertAt` had the
+    order of the arguments wrong.
+
 ### Compiler changes
 
 * Fixed ill-typed program where a typed lambda would not have its type checked #3771
