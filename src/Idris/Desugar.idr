@@ -385,20 +385,24 @@ mutual
       $ let vfc = virtualiseFC fc in
       PLam vfc top Explicit (PRef vfc (MN "rec" 0)) (PImplicit vfc)
       $ PApp vfc (PUpdate fc fs) (PRef vfc (MN "rec" 0))
-  desugarB side ps (PApp fc x y)
-      = pure $ IApp fc !(desugarB side ps x) !(desugarB side ps y)
+  desugarB side ps (PApp fc f arg)
+    = case f of
+        PDelayed _ r => pure $ IDelayed fc r !(desugarB side ps arg)
+        PDelay _ => pure $ IDelay fc !(desugarB side ps arg)
+        PForce _ => pure $ IForce fc !(desugarB side ps arg)
+        _ => pure $ IApp fc !(desugarB side ps f) !(desugarB side ps arg)
   desugarB side ps (PAutoApp fc x y)
       = pure $ IAutoApp fc !(desugarB side ps x) !(desugarB side ps y)
   desugarB side ps (PWithApp fc x y)
       = pure $ IWithApp fc !(desugarB side ps x) !(desugarB side ps y)
   desugarB side ps (PNamedApp fc x argn y)
       = pure $ INamedApp fc !(desugarB side ps x) argn !(desugarB side ps y)
-  desugarB side ps (PDelayed fc r ty)
-      = pure $ IDelayed fc r !(desugarB side ps ty)
-  desugarB side ps (PDelay fc tm)
-      = pure $ IDelay fc !(desugarB side ps tm)
-  desugarB side ps (PForce fc tm)
-      = pure $ IForce fc !(desugarB side ps tm)
+  desugarB side ps tm@(PDelayed fc r)
+      = desugarLazyPrimitive side ps fc tm
+  desugarB side ps tm@(PDelay fc)
+      = desugarLazyPrimitive side ps fc tm
+  desugarB side ps tm@(PForce fc)
+      = desugarLazyPrimitive side ps fc tm
   desugarB side ps (PEq fc l r)
       = do l' <- desugarB side ps l
            r' <- desugarB side ps r
@@ -597,6 +601,19 @@ mutual
                foldl (\r, (fc, proj) => PApp fc (PRef fc proj) r) var projs
   desugarB side ps (PWithUnambigNames fc ns rhs)
       = IWithUnambigNames fc ns <$> desugarB side ps rhs
+
+  desugarLazyPrimitive : {auto s : Ref Syn SyntaxInfo} ->
+                         {auto b : Ref Bang BangData} ->
+                         {auto c : Ref Ctxt Defs} ->
+                         {auto m : Ref MD Metadata} ->
+                         {auto u : Ref UST UState} ->
+                         {auto o : Ref ROpts REPLOpts} ->
+                         Side -> List Name -> FC -> PTerm -> Core RawImp
+  desugarLazyPrimitive side ps fc tm
+      = do let vfc = virtualiseFC fc
+           let arg = PRef vfc (MN "arg" 0)
+           desugarB side ps $
+             PLam vfc top Explicit arg (PImplicit vfc) (PApp vfc tm arg)
 
   desugarUpdate : {auto s : Ref Syn SyntaxInfo} ->
                   {auto b : Ref Bang BangData} ->

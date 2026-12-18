@@ -591,7 +591,7 @@ getDocsForPTerm (PUnquote {}) = pure $ vcat $
   foo expr = `(either ~(expr) x y)
   ```
   """]
-getDocsForPTerm (PDelayed _ LLazy _) = pure $ vcat $
+getDocsForPTerm (PDelayed _ LLazy) = pure $ vcat $
   header "Laziness annotation" :: ""
   :: map (indent 2) [
   """
@@ -603,7 +603,7 @@ getDocsForPTerm (PDelayed _ LLazy _) = pure $ vcat $
   necessary. This can be disabled using the `%auto_lazy off` pragma.
   """
   ]
-getDocsForPTerm (PDelayed _ LInf  _) = pure $ vcat $
+getDocsForPTerm (PDelayed _ LInf) = pure $ vcat $
   header "Codata (infinite data type) annotation" :: ""
   :: map (indent 2) [
   """

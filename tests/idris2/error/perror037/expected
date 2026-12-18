@@ -1,36 +1,40 @@
 1/1: Building LazyIndent (LazyIndent.idr)
 Error: Not the end of a block entry, check indentation.
 
-LazyIndent:3:10--3:14
+LazyIndent:4:3--4:4
  1 | foo : Type
  2 | foo = do let x = Int
  3 |          Lazy
-              ^^^^
+ 4 |   x
+       ^
 
 1/1: Building InfIndent (InfIndent.idr)
 Error: Not the end of a block entry, check indentation.
 
-InfIndent:3:10--3:13
+InfIndent:4:3--4:4
  1 | foo : Type
  2 | foo = do let x = Int
  3 |          Inf
-              ^^^
+ 4 |   x
+       ^
 
 1/1: Building DelayIndent (DelayIndent.idr)
 Error: Not the end of a block entry, check indentation.
 
-DelayIndent:3:12--3:17
+DelayIndent:4:3--4:4
  1 | foo : a -> Lazy a
  2 | foo x = do let y = x
  3 |            Delay
-                ^^^^^
+ 4 |   y
+       ^
 
 1/1: Building ForceIndent (ForceIndent.idr)
 Error: Not the end of a block entry, check indentation.
 
-ForceIndent:3:12--3:17
+ForceIndent:4:3--4:4
  1 | foo : Lazy a -> a
  2 | foo x = do let y = x
  3 |            Force
-                ^^^^^
+ 4 |   y
+       ^
 

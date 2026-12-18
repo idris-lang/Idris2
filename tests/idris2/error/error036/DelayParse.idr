@@ -10,4 +10,9 @@ data MyStream : Type where
 public export
 go : a -> (a -> a) -> MyStream
 go initA fn =
-  MyStream.(::) initA fn (Delay (fn initA) fn)
+  (::) initA fn (Delay (fn initA) fn)
+
+public export
+go' : a -> (a -> a) -> MyStream
+go' initA fn =
+  (::) initA fn ((Delay (fn initA)) fn)

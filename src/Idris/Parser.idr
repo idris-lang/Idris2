@@ -143,6 +143,14 @@ atom fname
          pure (PPrimVal (boundToFC fname x) $ PrT WorldType)
   <|> do x <- bounds $ decoratedPragma fname "search"
          pure (PSearch (boundToFC fname x) 50)
+  <|> do x <- bounds $ decorate fname Typ $ exactIdent "Lazy"
+         pure (PDelayed (boundToFC fname x) LLazy)
+  <|> do x <- bounds $ decorate fname Typ $ exactIdent "Inf"
+         pure (PDelayed (boundToFC fname x) LInf)
+  <|> do x <- bounds $ decorate fname Data $ exactIdent "Delay"
+         pure (PDelay (boundToFC fname x))
+  <|> do x <- bounds $ decorate fname Data $ exactIdent "Force"
+         pure (PForce (boundToFC fname x))
 
 whereBlock : OriginDesc -> Int -> Rule (List PDecl)
 whereBlock fname col
@@ -226,7 +234,6 @@ mutual
       = case_ fname indents
     <|> doBlock fname indents
     <|> lam fname indents
-    <|> lazy fname indents
     <|> if_ fname indents
     <|> with_ fname indents
     <|> do b <- bounds (MkPair <$> simpleExpr fname indents <*> many (argExpr q fname indents))
@@ -1018,25 +1025,6 @@ mutual
   patAlt fname indents
       = do decoratedSymbol fname "|"
            caseAlt fname indents
-
-  lazy : OriginDesc -> IndentInfo -> Rule PTerm
-  lazy fname indents
-      = do tm <- bounds (decorate fname Typ (exactIdent "Lazy")
-                         *> simpleArg fname indents
-                         <* mustFailBecause "Lazy only takes one argument" (simpleArg fname indents))
-           pure (PDelayed (boundToFC fname tm) LLazy tm.val)
-    <|> do tm <- bounds (decorate fname Typ (exactIdent "Inf")
-                         *> simpleArg fname indents
-                         <* mustFailBecause "Inf only takes one argument" (simpleArg fname indents))
-           pure (PDelayed (boundToFC fname tm) LInf tm.val)
-    <|> do tm <- bounds (decorate fname Data (exactIdent "Delay")
-                         *> simpleArg fname indents
-                         <* mustFailBecause "Delay only takes one argument" (simpleArg fname indents))
-           pure (PDelay (boundToFC fname tm) tm.val)
-    <|> do tm <- bounds (decorate fname Data (exactIdent "Force")
-                         *> simpleArg fname indents
-                         <* mustFailBecause "Force only takes one argument" (simpleArg fname indents))
-           pure (PForce (boundToFC fname tm) tm.val)
 
   binder : OriginDesc -> IndentInfo -> Rule PTerm
   binder fname indents
@@ -2436,21 +2424,6 @@ docArgCmd parseCmd command doc = (names, DocArg, doc, parse)
     names : List String
     names = extractNames parseCmd
 
-    -- by default, lazy primitives must be followed by a simpleExpr, so we have
-    -- this custom parser for the doc case
-    docLazyPrim : Rule PTerm
-    docLazyPrim =
-      let placeholeder : PTerm' Name
-          placeholeder = PHole EmptyFC False "lazyDocPlaceholeder"
-      in  do exactIdent "Lazy"    -- v
-             pure (PDelayed EmptyFC LLazy placeholeder)
-      <|> do exactIdent "Inf"     -- v
-             pure (PDelayed EmptyFC LInf placeholeder)
-      <|> do exactIdent "Delay"
-             pure (PDelay EmptyFC placeholeder)
-      <|> do exactIdent "Force"
-             pure (PForce EmptyFC placeholeder)
-
     parse : Rule REPLCmd
     parse = do
       symbol ":"
@@ -2466,10 +2439,7 @@ docArgCmd parseCmd command doc = (names, DocArg, doc, parse)
               <|> TermQuote <$ symbol "`(" <* symbol ")"
               <|> DeclQuote <$ symbol "`[" <* symbol "]"
               )
-        <|> APTerm <$> (
-              docLazyPrim
-              <|> typeExpr pdef (Virtual Interactive) init
-              )
+        <|> APTerm <$> typeExpr pdef (Virtual Interactive) init
       pure (command dir)
 
 declsArgCmd : ParseCmd -> (List PDecl -> REPLCmd) -> String -> CommandDefinition

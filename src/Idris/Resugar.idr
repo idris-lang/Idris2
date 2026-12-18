@@ -306,9 +306,9 @@ mutual
            pt' <- traverse (toPTerm argPrec) pt
            bracket p tyPrec (PPi fc rig pt' n arg' ret')
   toPTerm p (ILam fc rig pt mn arg sc)
-      = do let n = case mn of
-                        Nothing => UN Underscore
-                        Just n' => n'
+      = do let Nothing = toPartialLazy mn sc
+             | Just tm => pure tm
+           let n = fromMaybe (UN Underscore) mn
            imp <- showImplicits
            arg' <- if imp then toPTerm tyPrec arg
                           else pure (PImplicit fc)
@@ -316,6 +316,15 @@ mutual
            pt' <- traverse (toPTerm argPrec) pt
            let var = PRef fc (MkKindedName (Just Bound) n n)
            bracket p startPrec (PLam fc rig pt' var arg' sc')
+    where
+      toPartialLazy : Maybe Name -> IRawImp -> Maybe IPTerm
+      toPartialLazy (Just n) (IDelayed fc r (IVar _ n'))
+        = toMaybe (n == fullName n') $ PDelayed fc r
+      toPartialLazy (Just n) (IDelay fc (IVar _ n'))
+        = toMaybe (n == fullName n') $ PDelay fc
+      toPartialLazy (Just n) (IForce fc (IVar _ n'))
+        = toMaybe (n == fullName n') $ PForce fc
+      toPartialLazy _ _ = Nothing
   toPTerm p (ILet fc lhsFC rig n ty val sc)
       = do imp <- showImplicits
            ty' <- if imp then toPTerm startPrec ty
@@ -388,9 +397,9 @@ mutual
   toPTerm p (IAs fc nameFC _ n pat) = pure (PAs fc nameFC n !(toPTerm argPrec pat))
   toPTerm p (IMustUnify fc r pat) = pure (PDotted fc !(toPTerm argPrec pat))
 
-  toPTerm p (IDelayed fc r ty) = pure (PDelayed fc r !(toPTerm argPrec ty))
-  toPTerm p (IDelay fc tm) = pure (PDelay fc !(toPTerm argPrec tm))
-  toPTerm p (IForce fc tm) = pure (PForce fc !(toPTerm argPrec tm))
+  toPTerm p (IDelayed fc r ty) = PApp fc (PDelayed fc r) <$> toPTerm argPrec ty
+  toPTerm p (IDelay fc tm) = PApp fc (PDelay fc) <$> toPTerm argPrec tm
+  toPTerm p (IForce fc tm) = PApp fc (PForce fc) <$> toPTerm argPrec tm
   toPTerm p (IQuote fc tm) = pure (PQuote fc !(toPTerm argPrec tm))
   toPTerm p (IQuoteName fc n) = pure (PQuoteName fc n)
   toPTerm p (IQuoteDecl fc ds)
