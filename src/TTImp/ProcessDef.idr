@@ -761,7 +761,7 @@ mkRunTime fc n
                (vars ** (Env Term vars, Term vars, Term vars)) ->
                Core (vars ** (Env Term vars, Term vars, Term vars))
     toErased fc spec (_ ** (env, lhs, rhs))
-        = do lhs_erased <- linearCheck fc linear Erase env lhs
+        = do lhs_erased <- linearCheck fc linear Dot env lhs
              -- Partially evaluate RHS here, where appropriate
              rhs' <- applyTransforms env rhs
              rhs' <- applySpecialise env spec rhs'

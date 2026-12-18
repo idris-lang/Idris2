@@ -118,11 +118,12 @@ mutual
              (f, args) => updateHoleUsageArgs useInHole var zs (f :: args)
 
 public export
-data LinearCheckMode = Check | Erase
+data LinearCheckMode = Check | Erase | Dot
 
 Eq LinearCheckMode where
   Check == Check = True
   Erase == Erase = True
+  Dot == Dot = True
   _ == _ = False
 
 erase : LinearCheckMode -> RigCount -> Term vars -> Term vars
@@ -130,6 +131,7 @@ erase mode rig tm =
   branchZero
     (case mode of
           Erase => Erased (getLoc tm) Placeholder
+          Dot   => Erased (getLoc tm) (Dotted tm)
           Check => tm)
     tm
     rig
@@ -671,6 +673,9 @@ checkEnvUsage fc s rig {vars = nm :: xs} (b :: env) usage tm
 --  - `Erase` replaces arguments passed to Rig0 binders with erased placeholders.
 --    It does not check linear usage, and should only be used after typechecking,
 --    when preparing terms for compilation.
+--  - `Dot` behaves like `Erase`, but replaces Rig0 arguments with dotted
+--    terms rather than placeholders. It is used to prepare the LHS for
+--    building runtime case trees.
 export
 linearCheck : {vars : _} ->
               {auto c : Ref Ctxt Defs} ->
