@@ -122,6 +122,11 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed weighted edit distance for empty strings (name suggestions)
 * Fixed generated names from record updates leaking into hole contexts
   and being usable in source code (#3960).
+* Fixed checking of lambdas with default implicit arguments:
+  holes in default values are solved, and mismatched defaults are rejected.
+* Fixed unsolved holes when inserting lambdas for default implicit arguments.
+* Made implicit lambda arguments compatible with default implicits.
+* Fixed source locations in error messages for inserted implicit lambdas (#3533).
 
 ### Building/Packaging changes
 

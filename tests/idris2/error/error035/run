@@ -1,0 +1,3 @@
+. ../../../testutils.sh
+
+check Issue3533.idr

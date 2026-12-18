@@ -1,0 +1,11 @@
+1/1: Building Issue3533 (Issue3533.idr)
+Error: While processing right hand side of join. {r:1} is not accessible in this context.
+
+Issue3533:11:13--11:14
+ 07 | runGen : {a : Type} -> Gen a -> a
+ 08 | runGen gen = unG gen id
+ 09 |
+ 10 | join : Gen Int
+ 11 | join = G $ \k => runGen $
+                  ^
+
