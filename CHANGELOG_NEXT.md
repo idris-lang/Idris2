@@ -122,6 +122,7 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed weighted edit distance for empty strings (name suggestions)
 * Fixed generated names from record updates leaking into hole contexts
   and being usable in source code (#3960).
+* Fixed the use of pattern lets in case expressions (#3860).
 
 ### Building/Packaging changes
 
