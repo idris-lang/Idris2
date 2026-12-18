@@ -117,6 +117,23 @@ mutual
              (f, []) => pure False
              (f, args) => updateHoleUsageArgs useInHole var zs (f :: args)
 
+public export
+data LinearCheckMode = Check | Erase
+
+Eq LinearCheckMode where
+  Check == Check = True
+  Erase == Erase = True
+  _ == _ = False
+
+erase : LinearCheckMode -> RigCount -> Term vars -> Term vars
+erase mode rig tm =
+  branchZero
+    (case mode of
+          Erase => Erased (getLoc tm) Placeholder
+          Check => tm)
+    tm
+    rig
+
 -- Linearity checking of an already checked term. This serves two purposes:
 --  + Checking correct usage of linear bindings
 --  + updating hole types to reflect usage counts correctly
@@ -125,14 +142,14 @@ mutual
   lcheck : {vars : _} ->
            {auto c : Ref Ctxt Defs} ->
            {auto u : Ref UST UState } ->
-           RigCount -> (erase : Bool) -> Env Term vars -> Term vars ->
+           RigCount -> LinearCheckMode -> Env Term vars -> Term vars ->
            Core (Term vars, Glued vars, Usage vars)
-  lcheck {vars} rig erase env (Local {name} fc x idx prf)
+  lcheck {vars} rig mode env (Local {name} fc x idx prf)
       = let b = getBinder prf env
             rigb = multiplicity b
             ty = binderType b in
             do log "quantity" 15 "lcheck Local"
-               when (not erase) $ rigSafe rigb rig
+               when (mode == Check) $ rigSafe rigb rig
                pure (Local fc x idx prf, gnf env ty, used rig)
     where
       rigSafe : RigCount -> RigCount -> Core ()
@@ -144,9 +161,9 @@ mutual
       used : RigCount -> Usage vars
       used r = if isLinear r then [MkVar prf] else []
 
-  lcheck rig erase env (Ref fc nt fn)
+  lcheck rig mode env (Ref fc nt fn)
       = do logC "quantity" 15 $ do pure "lcheck Ref \{show (nt)} \{show !(toFullNames fn)}"
-           ty <- lcheckDef fc rig erase env fn
+           ty <- lcheckDef fc rig mode env fn
            pure (Ref fc nt fn, gnf env (embed ty), [])
 
   -- If the meta has a definition, and we're not in Rig0, expand it first
@@ -154,7 +171,7 @@ mutual
   -- Otherwise, don't count variable usage in holes, so as far as linearity
   -- checking is concerned, update the type so that the binders
   -- are in Rig0
-  lcheck {vars} rig erase env (Meta fc n idx args)
+  lcheck {vars} rig mode env (Meta fc n idx args)
       = do log "quantity" 15 "lcheck Meta"
            defs <- get Ctxt
            Just gdef <- lookupCtxtExact (Resolved idx) (gamma defs)
@@ -176,13 +193,13 @@ mutual
              pure (show rig ++ ": " ++ show n ++ " " ++ show fc ++ "\n"
                      ++ show def)
            if expand
-              then expandMeta rig erase env n idx (definition gdef) args
+              then expandMeta rig mode env n idx (definition gdef) args
               else do let ty : ClosedTerm
                              = case definition gdef of
                                     Hole {} => unusedHoleArgs args (type gdef)
                                     _ => type gdef
                       nty <- nf defs env (embed ty)
-                      lcheckMeta rig erase env fc n idx args [] nty
+                      lcheckMeta rig mode env fc n idx args [] nty
     where
       unusedHoleArgs : List a -> Term vs -> Term vs
       unusedHoleArgs (_ :: args) (Bind bfc n (Pi fc _ e ty) sc)
@@ -191,13 +208,13 @@ mutual
           = Bind bfc n (Let fc c e ty) (unusedHoleArgs args sc)
       unusedHoleArgs _ ty = ty
 
-  lcheck rig_in erase env (Bind fc nm b sc)
+  lcheck rig_in mode env (Bind fc nm b sc)
       = do log "quantity" 15 "lcheck Bind"
-           (b', bt, usedb) <- handleUnify (lcheckBinder rig erase env b)
+           (b', bt, usedb) <- handleUnify (lcheckBinder rig mode env b)
                                  (\err =>
                                      case err of
                                           LinearMisuse _ _ r _ =>
-                                             lcheckBinder rig erase env
+                                             lcheckBinder rig mode env
                                                 (setMultiplicity b linear)
                                           _ => throw err)
            -- Anything linear can't be used in the scope of a lambda, if we're
@@ -207,10 +224,10 @@ mutual
                               Lam {} => eraseLinear env
                               _ => env
                          else env
-           (sc', sct, usedsc) <- lcheck rig erase (b' :: env') sc
+           (sc', sct, usedsc) <- lcheck rig mode (b' :: env') sc
 
            let used_in = count 0 usedsc
-           holeFound <- if not erase && isLinear (multiplicity b)
+           holeFound <- if mode == Check && isLinear (multiplicity b)
                            then updateHoleUsage (used_in == 0)
                                          first
                                          (map weaken (getErased env'))
@@ -224,7 +241,7 @@ mutual
                          then 1
                          else used_in
 
-           when (not erase) $
+           when (mode == Check) $
                checkUsageOK used ((multiplicity b) |*| rig)
            defs <- get Ctxt
            discharge defs env fc nm b' bt sc' sct (usedb ++ doneScope usedsc)
@@ -244,9 +261,9 @@ mutual
       checkUsageOK used r = when (isLinear r && used /= 1)
                                  (throw (LinearUsed fc used nm))
 
-  lcheck rig erase env (App fc f a)
+  lcheck rig mode env (App fc f a)
       = do logC "quantity" 15 $ do pure "lcheck App \{show !(toFullNames f)} \{show !(toFullNames a)}"
-           (f', gfty, fused) <- lcheck rig erase env f
+           (f', gfty, fused) <- lcheck rig mode env f
            defs <- get Ctxt
            fty <- getNF gfty
            case undot fty of
@@ -255,9 +272,9 @@ mutual
                      -- unrestricted context, because we'll be out of the
                      -- application without spending it
                    do let checkRig = rigf |*| rig
-                      (a', gaty, aused) <- lcheck checkRig erase env a
+                      (a', gaty, aused) <- lcheck checkRig mode env a
                       sc' <- scdone defs (toClosure defaultOpts env a')
-                      let aerased = if erase && isErased rigf then Erased fc Placeholder else a'
+                      let aerased = erase mode rigf a'
                       -- Possibly remove this check, or make it a compiler
                       -- flag? It is a useful double check on the result of
                       -- elaboration, but there are pathological cases where
@@ -279,9 +296,9 @@ mutual
                               | _ => undefinedName fc n
                          needFunctionType f' gfty
                 NErased _ Placeholder =>
-                  do when (not erase) $ needFunctionType f' gfty
-                     -- we don't do any linearity checking when `erase` is set
-                     -- so returning an empty usage is fine
+                  do when (mode /= Erase) $ needFunctionType f' gfty
+                     -- we don't do any linearity checking when `mode` is set to
+                     -- to `Erase`, so returning an empty usage is fine
                      pure (App fc f a, gErased fc, [])
                 _ =>
                   needFunctionType f' gfty
@@ -296,36 +313,36 @@ mutual
       undot (NErased _ (Dotted tm)) = tm
       undot tm = tm
 
-  lcheck rig erase env (As fc s as pat)
+  lcheck rig mode env (As fc s as pat)
       = do log "quantity" 15 "lcheck As"
-           (as', _, _) <- lcheck rig erase env as
-           (pat', pty, u) <- lcheck rig erase env pat
+           (as', _, _) <- lcheck rig mode env as
+           (pat', pty, u) <- lcheck rig mode env pat
            pure (As fc s as' pat', pty, u)
-  lcheck rig erase env (TDelayed fc r ty)
+  lcheck rig mode env (TDelayed fc r ty)
       = do log "quantity" 15 "lcheck Delayed"
-           (ty', _, u) <- lcheck rig erase env ty
+           (ty', _, u) <- lcheck rig mode env ty
            pure (TDelayed fc r ty', gType fc (MN "top" 0), u)
-  lcheck rig erase env (TDelay fc r ty val)
-      = do (ty', _, _) <- lcheck erased erase env ty
-           (val', gty, u) <- lcheck rig erase env val
+  lcheck rig mode env (TDelay fc r ty val)
+      = do (ty', _, _) <- lcheck erased mode env ty
+           (val', gty, u) <- lcheck rig mode env val
            ty <- getTerm gty
            pure (TDelay fc r ty' val', gnf env (TDelayed fc r ty), u)
-  lcheck rig erase env (TForce fc r val)
+  lcheck rig mode env (TForce fc r val)
       = do log "quantity" 15 "lcheck Force"
-           (val', gty, u) <- lcheck rig erase env val
+           (val', gty, u) <- lcheck rig mode env val
            tynf <- getNF gty
            case tynf of
                 NDelayed _ r narg
                     => do defs <- get Ctxt
                           pure (TForce fc r val', glueBack defs env narg, u)
                 _ => throw (GenericMsg fc "Not a delayed type")
-  lcheck rig erase env (PrimVal fc c)
+  lcheck rig mode env (PrimVal fc c)
       = do log "quantity" 15 "lcheck PrimVal"
            pure (PrimVal fc c, gErased fc, [])
-  lcheck rig erase env (Erased fc i)
+  lcheck rig mode env (Erased fc i)
       = do log "quantity" 15 "lcheck Erased"
            pure (Erased fc i, gErased fc, [])
-  lcheck rig erase env (TType fc u)
+  lcheck rig mode env (TType fc u)
       -- Not universe checking here, just use the top of the hierarchy
       = do log "quantity" 15 "lcheck TType"
            pure (TType fc u, gType fc (MN "top" 0), [])
@@ -333,28 +350,28 @@ mutual
   lcheckBinder : {vars : _} ->
                  {auto c : Ref Ctxt Defs} ->
                  {auto u : Ref UST UState} ->
-                 RigCount -> (erase : Bool) -> Env Term vars ->
+                 RigCount -> LinearCheckMode -> Env Term vars ->
                  Binder (Term vars) ->
                  Core (Binder (Term vars), Glued vars, Usage vars)
-  lcheckBinder rig erase env (Lam fc c x ty)
-      = do (tyv, tyt, _) <- lcheck erased erase env ty
+  lcheckBinder rig mode env (Lam fc c x ty)
+      = do (tyv, tyt, _) <- lcheck erased mode env ty
            pure (Lam fc c x tyv, tyt, [])
-  lcheckBinder rig erase env (Let fc rigc val ty)
-      = do (tyv, tyt, _) <- lcheck erased erase env ty
-           (valv, valt, vs) <- lcheck (rig |*| rigc) erase env val
+  lcheckBinder rig mode env (Let fc rigc val ty)
+      = do (tyv, tyt, _) <- lcheck erased mode env ty
+           (valv, valt, vs) <- lcheck (rig |*| rigc) mode env val
            pure (Let fc rigc valv tyv, tyt, vs)
-  lcheckBinder rig erase env (Pi fc c x ty)
-      = do (tyv, tyt, _) <- lcheck (rig |*| c) erase env ty
+  lcheckBinder rig mode env (Pi fc c x ty)
+      = do (tyv, tyt, _) <- lcheck (rig |*| c) mode env ty
            pure (Pi fc c x tyv, tyt, [])
-  lcheckBinder rig erase env (PVar fc c p ty)
-      = do (tyv, tyt, _) <- lcheck erased erase env ty
+  lcheckBinder rig mode env (PVar fc c p ty)
+      = do (tyv, tyt, _) <- lcheck erased mode env ty
            pure (PVar fc c p tyv, tyt, [])
-  lcheckBinder rig erase env (PLet fc rigc val ty)
-      = do (tyv, tyt, _) <- lcheck erased erase env ty
-           (valv, valt, vs) <- lcheck (rig |*| rigc) erase env val
+  lcheckBinder rig mode env (PLet fc rigc val ty)
+      = do (tyv, tyt, _) <- lcheck erased mode env ty
+           (valv, valt, vs) <- lcheck (rig |*| rigc) mode env val
            pure (PLet fc rigc valv tyv, tyt, vs)
-  lcheckBinder rig erase env (PVTy fc c ty)
-      = do (tyv, tyt, _) <- lcheck erased erase env ty
+  lcheckBinder rig mode env (PVTy fc c ty)
+      = do (tyv, tyt, _) <- lcheck erased mode env ty
            pure (PVTy fc c tyv, tyt, [])
 
   discharge : {vars : _} ->
@@ -485,7 +502,7 @@ mutual
           = do logEnv "quantity" 10 "Env" penv
                logTerm "quantity" 10 "LHS" lhs
                logTerm "quantity" 5 "Linear check in case RHS" rhs
-               (rhs', _, used) <- lcheck rig False penv rhs
+               (rhs', _, used) <- lcheck rig Check penv rhs
                log "quantity" 10 $ "Used: " ++ show used
                let args = getArgs lhs
                checkEnvUsage [<] rig penv used args rhs'
@@ -526,23 +543,17 @@ mutual
 
   lcheckDef : {auto c : Ref Ctxt Defs} ->
               {auto u : Ref UST UState} ->
-              FC -> RigCount -> (erase : Bool) -> Env Term vars -> Name ->
+              FC -> RigCount -> LinearCheckMode -> Env Term vars -> Name ->
               Core ClosedTerm
-  lcheckDef fc rig True env n
-      = do defs <- get Ctxt
-           Just def <- lookupCtxtExact n (gamma defs)
-                | Nothing => undefinedName fc n
-           pure (type def)
-  lcheckDef fc rig False env n
+  lcheckDef fc rig mode env n
       = do defs <- get Ctxt
            let Just idx = getNameID n (gamma defs)
                 | Nothing => undefinedName fc n
            Just def <- lookupCtxtExact (Resolved idx) (gamma defs)
                 | Nothing => undefinedName fc n
-           rigSafe (multiplicity def) rig
-           if linearChecked def
-              then pure (type def)
-              else case definition def of
+           when (mode == Check) $ rigSafe (multiplicity def) rig
+           if mode == Check && not (linearChecked def)
+              then case definition def of
                         PMDef _ _ _ _ pats =>
                             do u <- getArgUsage (getLoc (type def))
                                                 rig (type def) pats
@@ -556,6 +567,7 @@ mutual
                                           show (fullname def)) (type def)
                                pure ty'
                         _ => pure (type def)
+              else pure (type def)
     where
       updateUsage : List ArgUsage -> Term ns -> Term ns
       updateUsage (u :: us) (Bind bfc n (Pi fc c e ty) sc)
@@ -576,12 +588,12 @@ mutual
   expandMeta : {vars : _} ->
                {auto c : Ref Ctxt Defs} ->
                {auto u : Ref UST UState} ->
-               RigCount -> (erase : Bool) -> Env Term vars ->
+               RigCount -> LinearCheckMode -> Env Term vars ->
                Name -> Int -> Def -> List (Term vars) ->
                Core (Term vars, Glued vars, Usage vars)
-  expandMeta rig erase env n idx (PMDef _ [] (STerm _ fn) _ _) args
+  expandMeta rig mode env n idx (PMDef _ [] (STerm _ fn) _ _) args
       = do tm <- substMeta (embed fn) args zero Subst.empty
-           lcheck rig erase env tm
+           lcheck rig mode env tm
     where
       substMeta : {drop, vs : _} ->
                   Term (drop ++ vs) -> List (Term vs) ->
@@ -593,37 +605,35 @@ mutual
           = substMeta (subst val sc) as drop env
       substMeta rhs [] drop env = pure (substs drop env rhs)
       substMeta rhs _ _ _ = throw (InternalError ("Badly formed metavar solution " ++ show n ++ " " ++ show fn))
-  expandMeta rig erase env n idx def _
+  expandMeta rig mode env n idx def _
       = throw (InternalError ("Badly formed metavar solution " ++ show n ++ " " ++ show def))
 
   lcheckMeta : {vars : _} ->
                {auto c : Ref Ctxt Defs} ->
                {auto u : Ref UST UState} ->
-               RigCount -> Bool -> Env Term vars ->
+               RigCount -> LinearCheckMode -> Env Term vars ->
                FC -> Name -> Int ->
                (args : List (Term vars)) ->
                (checked : List (Term vars)) ->
                NF vars -> Core (Term vars, Glued vars, Usage vars)
-  lcheckMeta rig erase env fc n idx
+  lcheckMeta rig mode env fc n idx
              (arg :: args) chk (NBind _ _ (Pi _ rigf _ ty) sc)
       = do let checkRig = rigf |*| rig
-           (arg', gargTy, aused) <- lcheck checkRig erase env arg
+           (arg', gargTy, aused) <- lcheck checkRig mode env arg
            defs <- get Ctxt
            sc' <- sc defs (toClosure defaultOpts env arg')
-           let aerased = if erase && isErased rigf
-                            then Erased fc Placeholder
-                            else arg'
-           (tm, gty, u) <- lcheckMeta rig erase env fc n idx args
+           let aerased = erase mode rigf arg'
+           (tm, gty, u) <- lcheckMeta rig mode env fc n idx args
                                       (aerased :: chk) sc'
            pure (tm, gty, aused ++ u)
-  lcheckMeta rig erase env fc n idx (arg :: args) chk nty
+  lcheckMeta rig mode env fc n idx (arg :: args) chk nty
       = do defs <- get Ctxt
            empty <- clearDefs defs
            ty <- quote empty env nty
            throw (GenericMsg fc ("Linearity checking failed on metavar "
                       ++ show !(toFullNames n) ++ " (" ++ show !(toFullNames ty)
                       ++ " not a function type)"))
-  lcheckMeta rig erase env fc n idx [] chk nty
+  lcheckMeta rig mode env fc n idx [] chk nty
       = do defs <- get Ctxt
            pure (Meta fc n idx (reverse chk), glueBack defs env nty, [])
 
@@ -654,21 +664,24 @@ checkEnvUsage fc s rig {vars = nm :: xs} (b :: env) usage tm
     checkUsageOK used r = when (isLinear r && used /= 1)
                                (throw (LinearUsed fc used nm))
 
--- Linearity check an elaborated term. If 'erase' is set, erase anything that's in
--- a Rig0 argument position (we can't do this until typechecking is complete, though,
--- since it might be used for unification/reasoning elsewhere, so we only do this for
--- definitions ready for compilation).
+-- Process an elaborated term according to the requested mode:
+--  - `Check` validates linear usage and updates usage multiplicities.
+--    Rig0 arguments are preserved because they may still be needed
+--    for unification and reasoning.
+--  - `Erase` replaces arguments passed to Rig0 binders with erased placeholders.
+--    It does not check linear usage, and should only be used after typechecking,
+--    when preparing terms for compilation.
 export
 linearCheck : {vars : _} ->
               {auto c : Ref Ctxt Defs} ->
               {auto u : Ref UST UState} ->
-              FC -> RigCount -> (erase : Bool) ->
+              FC -> RigCount -> LinearCheckMode ->
               Env Term vars -> Term vars ->
               Core (Term vars)
-linearCheck fc rig erase env tm
+linearCheck fc rig mode env tm
     = do logTerm "quantity" 5 "Linearity check on " tm
          logEnv "quantity" 5 "In env" env
-         (tm', _, used) <- lcheck rig erase env tm
+         (tm', _, used) <- lcheck rig mode env tm
          log "quantity" 5 $ "Used: " ++ show used
-         when (not erase) $ checkEnvUsage fc [<] rig env used tm'
+         when (mode == Check) $ checkEnvUsage fc [<] rig env used tm'
          pure tm'

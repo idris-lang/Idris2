@@ -808,7 +808,7 @@ firstLinearOK fc ((t, ds) :: next)
     = handleUnify
             (do unless (isNil ds) $
                    traverse_ (processDecl [InCase] (MkNested []) Env.empty) ds
-                ignore $ linearCheck fc linear False Env.empty t
+                ignore $ linearCheck fc linear Check Env.empty t
                 defs <- get Ctxt
                 nft <- normaliseHoles defs Env.empty t
                 raw <- unelab Env.empty !(toFullNames nft)
