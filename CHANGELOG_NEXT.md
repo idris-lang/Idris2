@@ -45,6 +45,7 @@ should target this file (`CHANGELOG_NEXT`).
 
 ### Compiler changes
 
+* Preserve erased indices when choosing runtime case splits (#1974, #2790).
 * Fixed ill-typed program where a typed lambda would not have its type checked #3771
 * Fixed missing handling of dotted patterns See
   [#3669](https://github.com/idris-lang/Idris2/issues/3669),
