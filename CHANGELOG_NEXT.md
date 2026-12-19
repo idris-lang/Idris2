@@ -154,6 +154,7 @@ should target this file (`CHANGELOG_NEXT`).
   library exported the cast helpers as `idris2_cast_String_to_*` while the
   generated code calls `idris2_cast_string_to_*`.
 * Fix missing FFI of Data.Buffer.
+* Return the full integer from idris2_extractInt
 
 #### Chez Backend
 
