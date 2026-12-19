@@ -118,9 +118,9 @@ mutual
   public export
   data IFieldUpdate : Type where
        ||| `path := val`
-       ISetField : (path : List String) -> TTImp -> IFieldUpdate
+       ISetField : (path : List Name) -> TTImp -> IFieldUpdate
        ||| `path $= val`
-       ISetFieldApp : (path : List String) -> TTImp -> IFieldUpdate
+       ISetFieldApp : (path : List Name) -> TTImp -> IFieldUpdate
 
   %name IFieldUpdate upd
 
@@ -646,8 +646,8 @@ mutual
 
   public export
   Show IFieldUpdate where
-    show (ISetField path s) = "\{joinBy "->" path} := \{show s}"
-    show (ISetFieldApp path s) = "\{joinBy "->" path} $= \{show s}"
+    show (ISetField path s) = "\{joinBy "->" $ map show path} := \{show s}"
+    show (ISetFieldApp path s) = "\{joinBy "->" $ map show path} $= \{show s}"
 
   public export
   showClause : Mode -> Clause -> String
