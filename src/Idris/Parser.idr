@@ -253,8 +253,7 @@ mutual
 
   argExpr : ParseOpts -> OriginDesc -> IndentInfo -> Rule (List ArgType)
   argExpr q fname indents
-      = do continue indents
-           arg <- simpleExpr fname indents
+      = do arg <- simpleArg fname indents
            the (EmptyRule _) $ case arg of
                 PHole loc _ n => pure [UnnamedExpArg (PHole loc True n)]
                 t => pure [UnnamedExpArg t]
@@ -579,6 +578,11 @@ mutual
     <|> do b <- bounds (forget <$> some (bounds postfixProj))
            pure $ let projs = map (\ proj => (boundToFC fname proj, proj.val)) b.val in
                   PPostfixAppPartial (boundToFC fname b) projs
+
+  %inline
+  simpleArg : OriginDesc -> IndentInfo -> Rule PTerm
+  simpleArg fname indents
+    = continue indents *> simpleExpr fname indents
 
   simplerExpr : OriginDesc -> IndentInfo -> Rule PTerm
   simplerExpr fname indents
@@ -1018,20 +1022,20 @@ mutual
   lazy : OriginDesc -> IndentInfo -> Rule PTerm
   lazy fname indents
       = do tm <- bounds (decorate fname Typ (exactIdent "Lazy")
-                         *> simpleExpr fname indents
-                         <* mustFailBecause "Lazy only takes one argument" (continue indents >> simpleExpr fname indents))
+                         *> simpleArg fname indents
+                         <* mustFailBecause "Lazy only takes one argument" (simpleArg fname indents))
            pure (PDelayed (boundToFC fname tm) LLazy tm.val)
     <|> do tm <- bounds (decorate fname Typ (exactIdent "Inf")
-                         *> simpleExpr fname indents
-                         <* mustFailBecause "Inf only takes one argument" (continue indents >> simpleExpr fname indents))
+                         *> simpleArg fname indents
+                         <* mustFailBecause "Inf only takes one argument" (simpleArg fname indents))
            pure (PDelayed (boundToFC fname tm) LInf tm.val)
     <|> do tm <- bounds (decorate fname Data (exactIdent "Delay")
-                         *> simpleExpr fname indents
-                         <* mustFailBecause "Delay only takes one argument" (continue indents >> simpleExpr fname indents))
+                         *> simpleArg fname indents
+                         <* mustFailBecause "Delay only takes one argument" (simpleArg fname indents))
            pure (PDelay (boundToFC fname tm) tm.val)
     <|> do tm <- bounds (decorate fname Data (exactIdent "Force")
-                         *> simpleExpr fname indents
-                         <* mustFailBecause "Force only takes one argument" (continue indents >> simpleExpr fname indents))
+                         *> simpleArg fname indents
+                         <* mustFailBecause "Force only takes one argument" (simpleArg fname indents))
            pure (PForce (boundToFC fname tm) tm.val)
 
   binder : OriginDesc -> IndentInfo -> Rule PTerm
@@ -1797,7 +1801,7 @@ parameters {auto fname : OriginDesc} {auto indents : IndentInfo}
            impls  <- implBinds fname indents (isJust iname)
            cons   <- constraints fname indents
            n      <- decorate fname Typ name
-           params <- many (continue indents *> simpleExpr fname indents)
+           params <- many $ simpleArg fname indents
            nusing <- option [] $ decoratedKeyword fname "using"
                               *> forget <$> some (decorate fname Function name)
            body <- optional $ decoratedKeyword fname "where" *> blockAfter col (topDecl fname)
