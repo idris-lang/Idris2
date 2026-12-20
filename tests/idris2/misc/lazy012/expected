@@ -1,0 +1,23 @@
+1/1: Building AutoLazyOn (AutoLazyOn.idr)
+1/1: Building AutoLazyOff (AutoLazyOff.idr)
+Error: While processing right hand side of foo'. Can't solve constraint between: Lazy (Int -> Int) and Int -> Int.
+
+AutoLazyOff:9:8--9:12
+ 5 | foo : Int -> Int
+ 6 | foo = Force lazy
+ 7 |
+ 8 | foo' : Int -> Int
+ 9 | foo' = lazy
+            ^^^^
+
+Error: While processing right hand side of bar'. Trying to apply a lazy function to an argument with disabled auto-laziness.
+
+AutoLazyOff:15:8--15:15
+ 11 | bar : Int
+ 12 | bar = (Force lazy) 42
+ 13 |
+ 14 | bar' : Int
+ 15 | bar' = lazy 42
+             ^^^^^^^
+
+Suggestion: enable auto-laziness via the %auto_lazy pragma.
