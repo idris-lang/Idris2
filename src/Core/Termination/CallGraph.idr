@@ -68,8 +68,8 @@ scEq' substs (VLocal _ idx _ sp) (VLocal _ idx' _ sp')
     = if idx == idx'
          then scEqSpine substs sp sp'
          else pure False
-scEq' substs (VDCon _ _ t a sp) (VDCon _ _ t' a' sp')
-    = if t == t'
+scEq' substs (VDCon _ n t a sp) (VDCon _ n' t' a' sp')
+    = if n == n' && t == t'
          then scEqSpine substs sp sp'
          else pure False
 scEq' substs (VTCon _ n a sp) (VTCon _ n' a' sp')
