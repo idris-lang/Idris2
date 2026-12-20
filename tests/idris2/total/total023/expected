@@ -1,6 +1,9 @@
 1/1: Building Abel2002 (Abel2002.idr)
 Main> Main.addord
-Compile time tree: \{arg:1}, {arg:2} => case {arg:1} of { O => {arg:2} ; S {e:1} => S (addord {e:1} {arg:2}) ; Lim {e:2} => addord_lim {e:2} {arg:2} }
+Compile time tree: \{arg:1}, {arg:2} => case {arg:1}[1] : Ord of
+  O => {arg:2}
+  S {e:1} => S (addord {e:1} {arg:2})
+  Lim {e:2} => addord_lim {e:2} {arg:2}
 Compiled: \ {arg:1}, {arg:2} => case {arg:1} of
   { Main.O {tag = 0} => {arg:2}
   ; Main.S {tag = 1} {e:1} => Main.S {tag = 1} (Main.addord {e:1} {arg:2})
