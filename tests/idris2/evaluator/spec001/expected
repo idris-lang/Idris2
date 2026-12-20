@@ -17,7 +17,7 @@ function Main_main($0) {
 }
 1/1: Building Desc (Desc.idr)
 LOG specialise.declare:5: Specialising Desc.fold ($resolved1) -> _PE.PE_fold_1 by (0, Dynamic), (1, Static (Desc.Sum (RigW, Desc.Stop) (RigW, (Desc.Prod (RigW, Desc.Rec) (RigW, Desc.Rec))))), (2, Dynamic)
-LOG specialise:3: Specialised type _PE.PE_fold_1: {0 a : Type} -> ({arg:1} : ({arg:2} : (Desc.Meaning (RigW, (Desc.Sum (RigW, Desc.Stop) (RigW, (Desc.Prod (RigW, Desc.Rec) (RigW, Desc.Rec))))) (RigW, a[0]))) -> a[1]) -> ({arg:3} : (Desc.Mu (RigW, (Desc.Sum (RigW, Desc.Stop) (RigW, (Desc.Prod (RigW, Desc.Rec) (RigW, Desc.Rec))))))) -> a[2]
+LOG specialise:3: Specialised type _PE.PE_fold_1: {0 a : Type} -> ({arg:1} : ({arg:2} : (Prelude.Types.Either (RigW, Builtin.Unit) (RigW, (Builtin.Pair (RigW, a[0]) (RigW, a[0]))))) -> a[1]) -> ({arg:3} : (Desc.Mu (RigW, (Desc.Sum (RigW, Desc.Stop) (RigW, (Desc.Prod (RigW, Desc.Rec) (RigW, Desc.Rec))))))) -> a[2]
 LOG specialise:5: Attempting to specialise:
 ((((Desc.fold [a = a]) [d = d]) alg) ((Desc.MkMu [d = d]) t)) = (alg (((((Desc.fmap [b = a]) [a = ?a]) d) ((Builtin.assert_total [a = ?a]) (((Desc.fold [a = a]) [d = d]) alg))) t))
 LOG specialise:5: New patterns for _PE.PE_fold_1:
