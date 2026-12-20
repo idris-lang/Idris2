@@ -313,8 +313,6 @@ mutual
   -- If we're Guarded and find a Delay, continue with the argument as InDelay
   findSC Guarded eqs args substs (VDelay _ LInf _ tm)
       = findSC InDelay eqs args substs tm
-  findSC g eqs args substs (VBind _ _ (Lam _ _ _ _) sc)
-      = findSC g eqs args substs !(sc nextVar)
   findSC g eqs args substs (VBind _ _ (Let _ erased (VAs _ UseRight (VApp _ Bound n [<] _) as) _) sc)
       = do let substs' = addSubstitution n as substs
            -- No mix the following: $ !(findSC g eqs args substs as) ++ !(findSC g eqs args substs' !(sc nextVar))
@@ -324,9 +322,18 @@ mutual
       = do v <- nextVar
            pure $ !(findSCbinder b) ++ !(findSC g eqs args substs !(sc (pure v)))
     where
+        findSCPiInfo : PiInfo (Glued [<]) -> Core (List SCCall)
+        findSCPiInfo (DefImplicit def) = findSC g eqs args substs def
+        findSCPiInfo _ = pure []
+
         findSCbinder : Binder (Glued [<]) -> Core (List SCCall)
-        findSCbinder (Let _ c val ty) = findSC g eqs args substs val
-        findSCbinder _ = pure [] -- only types, no need to look
+        findSCbinder (Let _ _ val ty)
+            = [| findSC g eqs args substs val ++ findSC g eqs args substs ty |]
+        findSCbinder (Pi _ _ p ty)
+            = [| findSCPiInfo p ++ findSC g eqs args substs ty |]
+        findSCbinder (Lam _ _ p ty)
+            = [| findSCPiInfo p ++ findSC g eqs args substs ty |]
+        findSCbinder _ = pure [] -- other binders shouldn't appear in the RHS of a definition
   findSC g eqs args substs (VDelay _ _ _ tm)
       = findSC g eqs args substs tm
   findSC g eqs args substs (VForce _ _ v sp)
