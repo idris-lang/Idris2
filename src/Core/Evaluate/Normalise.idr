@@ -402,7 +402,10 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
   evalRef locs env fc nt n
       = do defs <- get Ctxt
            Just def <- lookupCtxtExact n (gamma defs)
-                | Nothing => do pure (vRef fc nt n)
+                | Nothing => do logC "eval.stuck.outofscope" 5 $ do
+                                  n' <- toFullNames n
+                                  pure $ "Stuck function: " ++ show n'
+                                pure (vRef fc nt n)
            let Function fi fn _ _ = definition def
                 | res => do pure (vRef fc nt n)
            if alwaysReduce fi || (reduceForTC eflags (flags def))
