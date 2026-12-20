@@ -1,0 +1,28 @@
+1/1: Building Main (Main.idr)
+Main> Main.underLet
+Compile time tree: \{arg:1} => let m = {arg:1} in case m[0] : Nat of
+  Z => 0
+  S {e:1} => 1
+Compiled: \ {arg:1} => case {arg:1} of
+  { 0 => 0
+  ; _ => 1
+  }
+Refers to: Main.case block in underLet, Prelude.Types.Z, Prelude.Types.S, Prelude.Types.Nat
+Flags: covering
+Size change:
+  Prelude.Types.Z:
+    l
+  r +
+  Prelude.Types.S:
+    l
+  r +
+Main> Main.underPi
+Compile time tree: \{arg:1} => (x : Nat) -> case {arg:1}[1] : Nat of
+  Z => Nat
+  S {e:1} => Nat
+Compiled: \ {arg:1} => -> [tycon] (Prelude.Types.Nat [tycon]) (\x=> case {arg:1} of  { 0 => Prelude.Types.Nat [tycon]; _ => Prelude.Types.Nat [tycon]})
+Refers to: Main.case block in underPi, Prelude.Types.Nat
+Refers to (runtime): ->, Prelude.Types.Nat
+Flags: covering
+Main> 
+Bye for now!

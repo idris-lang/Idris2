@@ -105,6 +105,13 @@ namespace Raw
   prettyDef Delayed = "Delayed"
 
 namespace Resugared
+  prettyName : {auto c : Ref Ctxt Defs} ->
+               Name -> Core (Doc IdrisSyntax)
+  prettyName nm
+    = pure $ ifThenElse (fullNamespace !(getPPrint))
+               (pretty0 nm)
+               (cast $ prettyOp True $ dropNS nm)
+
   export
   prettyTree : {vars : _} ->
     {auto c : Ref Ctxt Defs} ->
@@ -127,8 +134,9 @@ namespace Resugared
       pure $ annotate Bound (pretty0 x) <++> sc
 
   prettyAlt env (ConCase _ n tag sc) = do
+      con <- prettyName n
       sc <- prettyScope env sc
-      pure $ annotate (DCon (Just n)) (pretty0 n) <++> sc
+      pure $ annotate (DCon (Just n)) con <++> sc
   prettyAlt env (DelayCase _ _ arg tm) = do
       tm <- prettyTree (mkEnvOnto emptyFC [_,_] env) tm
       pure $ keyword "Delay" <++> pretty0 arg
@@ -142,6 +150,36 @@ namespace Resugared
       tm <- prettyTree env tm
       pure $ keyword "_" <++> fatArrow <+>
             Union (spaces 1 <+> tm) (nest 2 (hardline <+> tm))
+
+  prettyTree env tm@(Bind _ _ (Lam {}) _) = do
+      (binders, body) <- go env tm []
+      pure $ backslash <+> hsep (punctuate comma binders) <++> fatArrow <++> body
+    where
+      go : {vars : Scope} -> Env Term vars -> Term vars -> List (Doc IdrisSyntax) ->
+           Core (List (Doc IdrisSyntax), Doc IdrisSyntax)
+      go env (Bind _ x b@(Lam _ rig _ _) sc) acc
+          = go (env :< b) sc
+               (acc ++ [prettyRig rig <+> annotate Bound (pretty0 x)])
+      go env tm acc = pure (acc, !(prettyTree env tm))
+
+  prettyTree env (Bind _ x b@(Let _ rig val _) sc) = do
+      val' <- prettyTree env val
+      sc' <- prettyTree (env :< b) sc
+      pure $ let_ <++> prettyRig rig <+> annotate Bound (pretty0 x)
+        <++> equals <++> val' <++> in_ <++> sc'
+
+  prettyTree env (Bind _ x b@(Pi _ rig p ty) sc) = do
+      ty' <- prettyTree env ty
+      sc' <- prettyTree (env :< b) sc
+      let binder = prettyRig rig <+> annotate Bound (pretty0 x) <++> colon <++> ty'
+      binder' <- case p of
+        Explicit => pure $ parens binder
+        Implicit => pure $ braces binder
+        AutoImplicit => pure $ braces (auto_ <++> binder)
+        DefImplicit def => do
+          def' <- prettyTree env def
+          pure $ braces (default_ <++> def' <++> binder)
+      pure $ binder' <++> arrow <++> sc'
 
   prettyTree env (Case fc ct c sc ty alts) = do
       ann <- case ty of
