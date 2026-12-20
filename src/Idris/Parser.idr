@@ -119,38 +119,37 @@ plhs = MkParseOpts {eqOK = False, withOK = False}
 %hide Prelude.(<*>)
 %hide Core.Core.(<*>)
 
+atomWithFC : OriginDesc => Rule (FC -> PTerm) -> Rule PTerm
+atomWithFC f
+    = do x <- bounds f
+         pure (x.val x.toFC)
+
+%inline
+simpleAtom : OriginDesc => Decoration -> String -> (FC -> PTerm) -> Rule PTerm
+simpleAtom @{fname} decor ident f
+    = atomWithFC $ decorate fname decor $ exactIdent ident $> f
+
 atom : OriginDesc -> Rule PTerm
 atom fname
-    = do x <- bounds $ decorate fname Typ $ exactIdent "Type"
-         pure (PType (boundToFC fname x))
-  <|> do x <- bounds $ name
-         pure (PRef (boundToFC fname x) x.val)
-  <|> do x <- bounds $ dependentDecorate fname constant $ \c =>
-                       if isPrimType c
-                       then Typ
-                       else Data
-         pure (PPrimVal (boundToFC fname x) x.val)
-  <|> do x <- bounds $ decoratedSymbol fname "_"
-         pure (PImplicit (boundToFC fname x))
-  <|> do x <- bounds $ symbol "?"
-         pure (PInfer (boundToFC fname x))
-  <|> do x <- bounds $ holeName
-         actH x.val -- record the hole name in the parser
-         pure (PHole (boundToFC fname x) False x.val)
-  <|> do x <- bounds $ decorate fname Data $ pragma "MkWorld"
-         pure (PPrimVal (boundToFC fname x) WorldVal)
-  <|> do x <- bounds $ decorate fname Typ  $ pragma "World"
-         pure (PPrimVal (boundToFC fname x) $ PrT WorldType)
-  <|> do x <- bounds $ decoratedPragma fname "search"
-         pure (PSearch (boundToFC fname x) 50)
-  <|> do x <- bounds $ decorate fname Typ $ exactIdent "Lazy"
-         pure (PDelayed (boundToFC fname x) LLazy)
-  <|> do x <- bounds $ decorate fname Typ $ exactIdent "Inf"
-         pure (PDelayed (boundToFC fname x) LInf)
-  <|> do x <- bounds $ decorate fname Data $ exactIdent "Delay"
-         pure (PDelay (boundToFC fname x))
-  <|> do x <- bounds $ decorate fname Data $ exactIdent "Force"
-         pure (PForce (boundToFC fname x))
+    = simpleAtom Typ "Type" PType
+  <|> do atomWithFC $ flip PRef <$> name
+  <|> do atomWithFC $ do x <- dependentDecorate fname constant $ \c =>
+                                if isPrimType c
+                                  then Typ
+                                  else Data
+                         pure $ flip PPrimVal x
+  <|> do atomWithFC $ decoratedSymbol fname "_" $> PImplicit
+  <|> do atomWithFC $ symbol "?" $> PInfer
+  <|> do atomWithFC $ do x <- holeName
+                         actH x -- record the hole name in the parser
+                         pure $ \fc => PHole fc False x
+  <|> do atomWithFC $ decorate fname Data $ pragma "MkWorld" $> flip PPrimVal WorldVal
+  <|> do atomWithFC $ decorate fname Typ $ pragma "World" $> flip PPrimVal (PrT WorldType)
+  <|> do atomWithFC $ decoratedPragma fname "search" $> flip PSearch 50
+  <|> simpleAtom Typ  "Lazy"  (flip PDelayed LLazy)
+  <|> simpleAtom Typ  "Inf"   (flip PDelayed LInf)
+  <|> simpleAtom Data "Delay" PDelay
+  <|> simpleAtom Data "Force" PForce
 
 whereBlock : OriginDesc -> Int -> Rule (List PDecl)
 whereBlock fname col
