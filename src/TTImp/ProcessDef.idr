@@ -460,12 +460,12 @@ checkLHS {vars} trans mult n opts nest env fc lhs_in
            extendEnv env Refl nest lhstm_lin lhsty_lin
          logTerm "declare.def.lhs" 3 "LHS term after extension" lhstm'
 
-         --  lhstm' <- if trans || not (isErased mult)
-         --               then pure lhstm'
-         --               else do res <- wrapErrorC opts (InLHS fc fullname) $
-         --                                dotInferred defs (thinNestedNames nest sub') env' True lhs lhstm'
-         --                       logTerm "declare.def.lhs" 3 "LHS term after dotting" res
-         --                       pure res
+         lhstm' <- if trans || not (isErased mult)
+                      then pure lhstm'
+                      else do res <- wrapErrorC opts (InLHS fc fullname) $
+                                       dotInferred defs (thinNestedNames nest sub') env' True lhs lhstm'
+                              logTerm "declare.def.lhs" 3 "LHS term after dotting" res
+                              pure res
 
          pure (lhs, (vars' ** (sub', env', nest', lhstm', lhsty')))
 

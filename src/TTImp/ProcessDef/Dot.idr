@@ -1,9 +1,10 @@
 module TTImp.ProcessDef.Dot
-{--
+
 import Core.Context
 import Core.Env
-import Core.Normalise
-import Core.Value
+import Core.Evaluate.Normalise
+import Core.Evaluate.Value
+import Core.Evaluate.Expand
 
 import TTImp.TTImp
 import TTImp.Elab.App
@@ -55,43 +56,43 @@ parameters {auto c : Ref Ctxt Defs} {vars : Scope}
             (autoargs : List RawImp) ->
             (namedargs : List (Name, RawImp)) ->
             Core (List (FC, RigCount, Term vars))
-  addDots acc (NBind _ n (Pi _ _ Explicit _) sc) ((fc, c, arg) :: args)  (rawArg :: exps) autos named
+  addDots acc (VBind _ n (Pi _ _ Explicit _) sc) ((fc, c, arg) :: args)  (rawArg :: exps) autos named
       = addDots (acc :< (fc, c, !(dotIfInferred fc rawArg arg)))
-                !(sc defs $ toClosure defaultOpts env arg)
+                !(expand !(sc (nf env arg)))
                 args exps autos named
-  addDots acc (NBind _ n (Pi _ _ AutoImplicit _) sc) ((fc, c, arg) :: args) exps (rawArg :: autos) named
+  addDots acc (VBind _ n (Pi _ _ AutoImplicit _) sc) ((fc, c, arg) :: args) exps (rawArg :: autos) named
       = addDots (acc :< (fc, c, !(dotIfInferred fc rawArg arg)))
-                !(sc defs $ toClosure defaultOpts env arg)
+                !(expand !(sc (nf env arg)))
                 args exps autos named
-  addDots acc (NBind _ n (Pi _ _ Explicit _) sc) ((fc, c, arg) :: args) [] autos named
+  addDots acc (VBind _ n (Pi _ _ Explicit _) sc) ((fc, c, arg) :: args) [] autos named
       = do (arg', named') <- case findNamed n named of
                Nothing => case findBindAllExpPattern named of
                    Nothing => throw $ InternalError "Impossible happened: explicit argument not found."
                    Just rawArg => pure (!(dotIfInferred fc rawArg arg), named)
                Just ((_, rawArg), named') => pure (!(dotIfInferred fc rawArg arg), named')
            addDots (acc :< (fc, c, arg'))
-                   !(sc defs $ toClosure defaultOpts env arg')
+                   !(expand !(sc (nf env arg')))
                    args [] autos named'
-  addDots acc (NBind _ n (Pi _ _ AutoImplicit _) sc) ((fc, c, arg) :: args) exps [] named
+  addDots acc (VBind _ n (Pi _ _ AutoImplicit _) sc) ((fc, c, arg) :: args) exps [] named
       = do (arg', named') <- case findNamed n named of
                Nothing => pure (dot fc arg, named)
                Just ((_, rawArg), named') => pure (!(dotIfInferred fc rawArg arg), named')
            addDots (acc :< (fc, c, arg'))
-                   !(sc defs $ toClosure defaultOpts env arg')
+                   !(expand !(sc (nf env arg')))
                    args exps [] named'
-  addDots acc (NBind _ n (Pi _ _ Implicit _) sc) ((fc, c, arg) :: args) exps autos named
+  addDots acc (VBind _ n (Pi _ _ Implicit _) sc) ((fc, c, arg) :: args) exps autos named
       = do (arg', named') <- case findNamed n named of
                Nothing => pure (dot fc arg, named)
                Just ((_, rawArg), named') => pure (!(dotIfInferred fc rawArg arg), named')
            addDots (acc :< (fc, c, arg'))
-                   !(sc defs $ toClosure defaultOpts env arg')
+                   !(expand !(sc (nf env arg')))
                    args exps autos named'
-  addDots acc (NBind _ n (Pi _ _ (DefImplicit defArg) _) sc) ((fc, c, arg) :: args) exps autos named
+  addDots acc (VBind _ n (Pi _ _ (DefImplicit defArg) _) sc) ((fc, c, arg) :: args) exps autos named
       = do (arg', named') <- case findNamed n named of
                Nothing => pure (dot fc arg, named)
                Just ((_, rawArg), named') => pure (!(dotIfInferred fc rawArg arg), named')
            addDots (acc :< (fc, c, arg'))
-                   !(sc defs $ toClosure defaultOpts env arg')
+                   !(expand !(sc (nf env arg')))
                    args exps autos named'
   addDots acc ty [] [] [] named
       = if null $ filterBindAllExpPattern named
@@ -106,8 +107,8 @@ parameters {auto c : Ref Ctxt Defs} {vars : Scope}
              (ty : NF vars) ->
              Core (SnocList (FC, RigCount, Term vars), List (FC, RigCount, Term vars), NF vars)
   skipArgs Z acc args ty = pure (acc, args, ty)
-  skipArgs (S n) acc ((fc, c, arg) :: args) (NBind _ _ (Pi {}) sc)
-      = skipArgs n (acc :< (fc, c, arg)) args !(sc defs $ toClosure defaultOpts env arg)
+  skipArgs (S n) acc ((fc, c, arg) :: args) (VBind _ _ (Pi {}) sc)
+      = skipArgs n (acc :< (fc, c, arg)) args !(expand !(sc (nf env arg)))
   skipArgs {}
       = throw $ InternalError "Impossible happened: expected nested argument."
 
@@ -162,7 +163,7 @@ parameters {auto c : Ref Ctxt Defs} {vars : Scope}
                                -- ^ Local block put raw name in `NestedNames`
                                --   while parameters put `Resolved`.
                                --   So, we need to check both
-               tynf <- nf defs env $ embed $ type def
+               tynf <- expand !(nf env $ embed $ type def)
                (skipped, rest, ty') <- skipArgs skip [<] args tynf
                args' <- addDots skipped ty' rest exps autos named
                pure $ applyStackWithFC fn args'
