@@ -3,6 +3,7 @@ Main> 0 Main.fromString
 Compile time tree: \{arg:1}, {arg:2} => case {arg:2}[0] : _ = fromString "()" of
   Refl {e:1} {e:2} => ()
 Detaggable arg types: [1]
+Inferrable args: [0]
 Refers to: Builtin.MkUnit
 Refers to (runtime): Builtin.MkUnit
 Flags: allguarded, covering

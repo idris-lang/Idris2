@@ -6,6 +6,7 @@ Compile time tree: \{arg:1}, {arg:2}, {arg:3} => case {arg:1}[2] : Type of
     _ => 2
   _ => 2
 Detaggable arg types: [2]
+Inferrable args: [0, 1]
 Flags: covering
 Main> 0 Main.bar
 Compile time tree: \{arg:1}, {arg:2}, {arg:3} => case {arg:1}[2] : Type of
@@ -18,6 +19,7 @@ Compile time tree: \{arg:1}, {arg:2}, {arg:3} => case {arg:1}[2] : Type of
     _ => 2
   _ => 2
 Detaggable arg types: [2]
+Inferrable args: [0, 1]
 Flags: covering
 Main> 0 Main.baz
 Compile time tree: \{arg:1}, {arg:2}, {arg:3} => case {arg:1}[2] : Type of
@@ -34,6 +36,7 @@ Compile time tree: \{arg:1}, {arg:2}, {arg:3} => case {arg:1}[2] : Type of
     _ => 2
   _ => 2
 Detaggable arg types: [2]
+Inferrable args: [0, 1]
 Flags: covering
 Main> 
 Bye for now!
