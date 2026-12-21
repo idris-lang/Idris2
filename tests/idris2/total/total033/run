@@ -1,0 +1,8 @@
+. ../../../testutils.sh
+
+check AssertSmallerLazy.idr
+check FalseEmpty.idr
+check ErasedIH.idr
+check NonErasedControl.idr
+check NestedFalseEmpty.idr
+check MutualErased.idr

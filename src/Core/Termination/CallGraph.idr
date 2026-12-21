@@ -9,6 +9,7 @@ import Core.Evaluate
 import Core.Name.CompatibleVars
 
 import Data.String
+import Data.List
 import Data.SnocList.Quantifiers
 import Data.Vect
 
@@ -46,11 +47,13 @@ scEq : Substitutions -> Value f [<] -> Value f' [<] -> Core Bool
 scEqSpine : Substitutions -> Spine [<] -> Spine [<] -> Core Bool
 scEqSpine _ [<] [<] = pure True
 scEqSpine substs (sp :< x) (sp' :< y)
-    = do x' <- value x
-         y' <- value y
-         if !(scEq substs x' y')
-            then scEqSpine substs sp sp'
-            else pure False
+    = if isErased x.multiplicity
+         then scEqSpine substs sp sp'
+         else do x' <- value x
+                 y' <- value y
+                 if !(scEq substs x' y')
+                    then scEqSpine substs sp sp'
+                    else pure False
 scEqSpine _ _ _ = pure False
 
 -- Approximate equality between values. We don't go under binders - we're
@@ -376,8 +379,7 @@ mutual
                 -- constructor guarded and delayed, so just check the
                 -- arguments
                 InDelay => findSCspine Unguarded eqs args substs sp
-                _ => do fn_args <- traverseSnocList value sp
-                        findSCcall Unguarded eqs args substs fc fn (cast fn_args)
+                _ => findSCcall Unguarded eqs args substs fc fn sp
     where
       isAssertTotal : Name -> Bool
       isAssertTotal = (== NS builtinNS (UN $ Basic "assert_total"))
@@ -415,11 +417,9 @@ mutual
   findSCapp InDelay eqs pats substs (VDCon fc n t a sp)
       = findSCspine InDelay eqs pats substs sp
   findSCapp Guarded eqs pats substs (VDCon fc n t a sp)
-      = do defs <- get Ctxt
-           findSCcall Guarded eqs pats substs fc n (toList !(traverseSnocList value sp))
+      = findSCcall Guarded eqs pats substs fc n sp
   findSCapp Toplevel eqs pats substs (VDCon fc n t a sp)
-      = do defs <- get Ctxt
-           findSCcall Guarded eqs pats substs fc n (toList !(traverseSnocList value sp))
+      = findSCcall Guarded eqs pats substs fc n sp
   findSCapp g eqs pats substs tm = pure [] -- not an application (TODO: VTCon)
 
 
@@ -521,22 +521,40 @@ mutual
                ForcedEqs ->
                List (Nat, Glued [<]) ->
                Substitutions ->
-               FC -> Name -> List (Glued [<]) ->
+               FC -> Name -> Spine [<] ->
                Core (List SCCall)
-  findSCcall g eqs pats substs fc fn_in args
+  findSCcall g eqs pats substs fc fn_in sp
           -- Under 'assert_total' we assume that all calls are fine, so leave
           -- the size change list empty
-        = do args <- traverse (canonicalise eqs) args
+        = do args <- toList <$> traverseSnocList value sp
+             args <- traverse (canonicalise eqs) args
              substs <- traverseNameMap (const $ traverseSnocList $ canonicalise eqs) substs
              defs <- get Ctxt
              fn <- getFullName fn_in
              logC "totality.termination.sizechange" 10 $ do pure $ "Looking under " ++ show !(toFullNames fn)
              aSmaller <- resolved (gamma defs) (NS builtinNS (UN $ Basic "assert_smaller"))
-             scs <- traverse (findSC g eqs pats substs) args
+             scs <- traverse (\(erased, x) =>
+                        if erased
+                           then filterM keepErasedCall =<< findSC g eqs pats substs x
+                           else findSC g eqs pats substs x) (zip (erasedArgs sp) args)
              pure ([MkSCCall fn
                    (fromListList
                         !(traverse (mkChange eqs aSmaller substs pats) args))
                    fc] ++ concat scs)
+        where
+            erasedArgs : Spine vars -> List Bool
+            erasedArgs = toList . map (\e => isErased e.multiplicity)
+
+            -- Calls to unrelated total functions in erased terms can otherwise
+            -- form size-change loops.
+            keepErasedCall : SCCall -> Core Bool
+            keepErasedCall sc
+                = do defs <- get Ctxt
+                     Just def <- lookupCtxtExact (fnCall sc) (gamma defs)
+                         | Nothing => pure False
+                     pure $ case isTerminating (totality def) of
+                                 Unchecked => True
+                                 _ => False
 
 findSCTop : {auto c : Ref Ctxt Defs} ->
             {auto v : Ref SCVar Int} ->
