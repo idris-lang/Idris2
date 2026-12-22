@@ -237,10 +237,12 @@ mutual
   mightMatch (VMeta{}) _ = pure Poly
   mightMatch (VLocal{}) _ = pure Poly
   mightMatch (VErased{}) _ = pure Poly
+  mightMatch (VCase{}) _ = pure Poly
   mightMatch _ (VApp{}) = pure Poly
   mightMatch _ (VMeta{}) = pure Poly
   mightMatch _ (VLocal{}) = pure Poly
   mightMatch _ (VErased{}) = pure Poly
+  mightMatch _ (VCase{}) = pure Poly
   mightMatch _ _ = pure NoMatch
 
 -- Return true if the given name could return something of the given target type
