@@ -157,6 +157,7 @@ should target this file (`CHANGELOG_NEXT`).
 * Fix missing FFI of Data.Buffer.
 * A top-level definition without arguments is evaluated at its first use and
   the result is kept, instead of being evaluated again at every use (#3829).
+* Return the full integer from idris2_extractInt
 
 #### Chez Backend
 
