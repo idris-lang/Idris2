@@ -359,6 +359,17 @@ parameters {auto c : Ref Ctxt Defs}
   lcheckBinder rig env (PLet fc c val ty) = lcheck (rigMult rig c) env val
   lcheckBinder rig env (PVTy fc c ty) = hdone fc
 
+  expandMeta : {vars : _} ->
+               RigCount -> Env Term vars ->
+               Name -> Int -> Def -> List (RigCount, Term vars) ->
+               Core (HoleUsage vars)
+  expandMeta rig env n idx (Function _ fn _ _) args
+      = case substMeta (embed fn) (map snd args) of
+             Nothing => throw (InternalError "Badly formed metavar solution")
+             Just tm => lcheck rig env tm
+  expandMeta rig env n idx def _
+      = throw (InternalError ("Badly formed metavar solution " ++ show n ++ " " ++ show def))
+
   lcheck {vars} rig env (Local fc _ idx prf)
       = let b = getBinder prf env
             rigb = multiplicity b in
@@ -378,9 +389,9 @@ parameters {auto c : Ref Ctxt Defs}
            hdone fc -- No quantity to check, and the name's quantity was checked
               -- when type checking
   lcheck {vars} rig env (Meta fc n i args)
-      -- If the metavariable is defined, check as normal (we assume that
-      -- quantities cached in the arguments have been set appropriately when
-      -- the metavariable was resolved).
+      -- Defined metavariables need to be expanded before checking: their
+      -- cached argument quantities belong to the environment where the
+      -- metavariable was created, which may differ from the current one.
       -- Otherwise, don't count any usage in the 'args' - we'll update the
       -- type of the hole
       -- when we updateHoleUsage based on usages elsewhere, because we don't
@@ -389,18 +400,14 @@ parameters {auto c : Ref Ctxt Defs}
            then hdone fc
            else
              do defs <- get Ctxt
-                let defined
-                      = case !(lookupCtxtExact (Resolved i) (gamma defs)) of
-                             Nothing => False
-                             Just def => case definition def of
-                                              Function {} => True
-                                              _ => False
-                let newHoleApp : HoleApp vars
-                    = MkHoleApp i (map (Just . snd) args)
-                if defined
-                   then do us <- traverse (\ (c, arg) => lcheck (rigMult rig c) env arg) args
-                           pure (concat fc us)
-                   else pure (HUsage fc [<] [] [newHoleApp])
+                Just gdef <- lookupCtxtExact (Resolved i) (gamma defs)
+                     | Nothing => pure hsingle
+                case definition gdef of
+                     Function {} => expandMeta rig env n i (definition gdef) args
+                     _ => pure hsingle
+      where
+        hsingle : HoleUsage vars
+        hsingle = HUsage fc [<] [] [MkHoleApp i (map (Just . snd) args)]
   lcheck rig_in env (Bind fc nm b sc)
       = do ub <- lcheckBinder rig env b
 

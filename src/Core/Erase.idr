@@ -82,25 +82,14 @@ parameters {auto c : Ref Ctxt Defs}
   echeckBinder rig env (PVTy fc c ty)
       = pure (PVTy fc c ty)
 
-  substMeta : {drop, vars : _} ->
-              Term (Scope.addInner vars drop) -> List (Term vars) ->
-              SizeOf drop -> SubstEnv drop vars ->
-              Core (Term vars)
-  substMeta (Bind bfc n (Lam _ c e ty) sc) (a :: as) drop env
-      = substMeta sc as (suc drop) (Subst.bind {tm = Term} env a)
-  substMeta (Bind bfc n (Let _ c val ty) sc) as drop env
-      = substMeta (subst val sc) as drop env
-  substMeta rhs [] drop env = pure (substs drop env rhs)
-  substMeta rhs _ _ _
-      = throw (InternalError "Badly formed metavar solution")
-
   expandMeta : {vars : _} ->
                RigCount -> Env Term vars ->
                Name -> Int -> Def -> List (RigCount, Term vars) ->
                Core (Term vars)
   expandMeta rig env n idx (Function _ fn _ _) args
-      = do tm <- substMeta (embed fn) (map snd args) zero (Subst.empty {tm = Term})
-           echeck rig env tm
+      = case substMeta (embed fn) (map snd args) of
+             Nothing => throw (InternalError "Badly formed metavar solution")
+             Just tm => echeck rig env tm
   expandMeta rig env n idx def _
       = throw (InternalError ("Badly formed metavar solution " ++ show n ++ " " ++ show def))
 
