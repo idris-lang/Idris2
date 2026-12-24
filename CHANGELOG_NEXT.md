@@ -123,6 +123,8 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed generated names from record updates leaking into hole contexts
   and being usable in source code (#3960).
 * Fixed incorrect runtime case tree building caused by erasure (#1974, #2790).
+* Fixed linearity checking of function domains (#3913).
+* Preserve explicitly specified multiplicities of lambda arguments (#3914).
 
 ### Building/Packaging changes
 
@@ -193,3 +195,9 @@ should target this file (`CHANGELOG_NEXT`).
 #### Contrib
 
 * Fixed wrong size computations of Data.Seq.
+
+* Changed the multiplicity of `ILam` in `Language.Reflection.TTImp` from
+  `Count` to `Maybe Count`, allowing quoted lambdas to distinguish an explicit
+  multiplicity from an unknown one that must be inferred.
+
+* Removed the unused type tag from `TyCon` in `Language.Reflection.TT`.

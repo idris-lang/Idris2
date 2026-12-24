@@ -19,7 +19,7 @@ tyExpr =
   IPi EmptyFC MW ExplicitArg (Just `{x}) `(Prelude.Types.Nat) $
   IPi EmptyFC MW ExplicitArg (Just `{y}) (
     IApp EmptyFC `(QuotingShadowed.X) $
-      ILam EmptyFC MW ExplicitArg (Just $ UN $ Basic "x") `(Prelude.Types.Nat) $
+      ILam EmptyFC (Just MW) ExplicitArg (Just $ UN $ Basic "x") `(Prelude.Types.Nat) $
         IApp EmptyFC `(Prelude.Types.S) $ IVar EmptyFC `{x}
   ) $
   `(Prelude.Types.Nat)
@@ -42,7 +42,7 @@ tyExpr' =
   IPi EmptyFC MW ExplicitArg (Just `{x}) `(Prelude.Types.Nat) $
   IPi EmptyFC MW ExplicitArg (Just `{y}) (
     IApp EmptyFC `(QuotingShadowed.X) $
-      ILam EmptyFC MW ExplicitArg (Just $ MN "x" 0) `(Prelude.Types.Nat) $
+      ILam EmptyFC (Just MW) ExplicitArg (Just $ MN "x" 0) `(Prelude.Types.Nat) $
         IApp EmptyFC `(Prelude.Types.S) $ IVar EmptyFC `{x}
   ) $
   `(Prelude.Types.Nat)
