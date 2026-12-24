@@ -290,8 +290,11 @@ buildDeps fname
          log "import" 20 $ "Needs to rebuild: " ++ show mods
          ok <- buildMods EmptyFC 1 (length mods) mods
          case ok of
-              [] => do -- On success, reload the main ttc in a clean context
+              [] => do -- On success, reload the main ttc in a clean context,
+                       -- with the extensions of the main module for the REPL
+                       exts <- extensions . options <$> get Ctxt
                        clearCtxt; addPrimitives
+                       update Ctxt { options->extensions := exts }
                        modIdent <- ctxtPathToNS fname
                        put MD (initMetadata (PhysicalIdrSrc modIdent))
                        mainttc <- getTTCFileName fname "ttc"
