@@ -184,6 +184,7 @@ data Error : Type where
      CantFindPackage : String -> Error
      LazyImplicitFunction : FC -> Error
      LazyPatternVar :  FC -> Error
+     LazyFunctionApplication : FC -> Error
      LitFail : FC -> Error
      LexFail : FC -> String -> Error
      ParseFail : List1 (FC, String) -> Error
@@ -375,6 +376,7 @@ Show Error where
   show (CantFindPackage fname) = "Can't find package " ++ fname
   show (LazyImplicitFunction fc) = "Implicit lazy functions are not yet supported"
   show (LazyPatternVar fc) = "Defining lazy functions via pattern matching is not yet supported"
+  show (LazyFunctionApplication fc) = "Trying to apply a lazy function to an argument with disabled auto-laziness"
   show (LitFail fc) = show fc ++ ":Can't parse literate"
   show (LexFail fc err) = show fc ++ ":Lexer error (" ++ show err ++ ")"
   show (ParseFail errs) = "Parse errors (" ++ show errs ++ ")"
@@ -492,6 +494,7 @@ getErrorLoc (FileErr _ _) = Nothing
 getErrorLoc (CantFindPackage _) = Nothing
 getErrorLoc (LazyImplicitFunction loc) = Just loc
 getErrorLoc (LazyPatternVar loc) = Just loc
+getErrorLoc (LazyFunctionApplication loc) = Just loc
 getErrorLoc (LitFail loc) = Just loc
 getErrorLoc (LexFail loc _) = Just loc
 getErrorLoc (ParseFail ((loc, _) ::: _)) = Just loc
@@ -583,6 +586,7 @@ killErrorLoc (FileErr x y) = FileErr x y
 killErrorLoc (CantFindPackage x) = CantFindPackage x
 killErrorLoc (LazyImplicitFunction fc) = LazyImplicitFunction emptyFC
 killErrorLoc (LazyPatternVar fc) = LazyPatternVar emptyFC
+killErrorLoc (LazyFunctionApplication fc) = LazyPatternVar emptyFC
 killErrorLoc (LitFail fc) = LitFail emptyFC
 killErrorLoc (LexFail fc x) = LexFail emptyFC x
 killErrorLoc (ParseFail xs) = ParseFail $ map ((emptyFC,) . snd) $ xs

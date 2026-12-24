@@ -639,15 +639,20 @@ mutual
   -- Function type is delayed:
   --   RHS: force the term
   --   LHS: strip off delay but only for explicit functions and disallow any further patterns
-  checkAppWith' rig elabinfo nest env fc tm (NDelayed dfc r ty@(NBind _ _ (Pi _ _ i _) sc)) argdata expargs autoargs namedargs kr expty
-      = if onLHS (elabMode elabinfo)
-           then do when (isImplicit i) $ throw (LazyImplicitFunction fc)
-                   let ([], [], []) = (expargs, autoargs, namedargs)
-                       | _ => throw (LazyPatternVar fc)
-                   (tm, gfty) <- checkAppWith' rig elabinfo nest env fc tm ty argdata expargs autoargs namedargs kr expty
-                   fty <- getTerm gfty
-                   pure (tm, gnf env (TDelayed dfc r fty))
-           else checkAppWith' rig elabinfo nest env fc (TForce dfc r tm) ty argdata expargs autoargs namedargs kr expty
+  checkAppWith' rig elabinfo nest env fc tm fullty@(NDelayed dfc r ty@(NBind _ _ (Pi _ _ i _) sc)) argdata expargs autoargs namedargs kr expty
+      = do let noArgs = null expargs && null autoargs && null namedargs
+           if onLHS (elabMode elabinfo)
+              then do when (isImplicit i) $ throw (LazyImplicitFunction fc)
+                      unless noArgs $ throw (LazyPatternVar fc)
+                      (tm, gfty) <- checkAppWith' rig elabinfo nest env fc tm ty argdata expargs autoargs namedargs kr expty
+                      fty <- getTerm gfty
+                      pure (tm, gnf env (TDelayed dfc r fty))
+              else if noArgs
+                      then do defs <- get Ctxt
+                              checkExp rig elabinfo env fc tm (glueBack defs env fullty) expty
+                      else if !isLazyActive
+                              then checkAppWith' rig elabinfo nest env fc (TForce dfc r tm) ty argdata expargs autoargs namedargs kr expty
+                              else throw (LazyFunctionApplication fc)
   -- If there's no more arguments given, and the plicities of the type and
   -- the expected type line up, stop
   checkAppWith' rig elabinfo nest env fc tm ty@(NBind tfc x (Pi _ rigb Implicit aty) sc)
@@ -755,7 +760,7 @@ mutual
   -- Only non-user implicit `as` bindings are allowed to be present as arguments at this stage
   checkAppWith' rig elabinfo nest env fc tm ty argdata [] autoargs namedargs kr expty
       = do defs <- get Ctxt
-           if all isImplicitAs (autoargs ++ map snd (filter (not . isBindAllExpPattern . fst) namedargs))
+           if all isImplicitAs (autoargs ++ map snd (filterBindAllExpPattern namedargs))
               then checkExp rig elabinfo env fc tm (glueBack defs env ty) expty
               else throw (InvalidArgs fc env (map (const (UN $ Basic "<auto>")) autoargs ++ map fst namedargs) tm)
 

@@ -123,6 +123,14 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed generated names from record updates leaking into hole contexts
   and being usable in source code (#3960).
 * Fixed incorrect runtime case tree building caused by erasure (#1974, #2790).
+* Fixed `%auto_lazy` behavior (#3416).
+* Fixed unification of nested and dotted lazy types (#3923).
+* Fixed checking lambdas against delayed and dotted expected function types (#3418).
+* Fixed linearity checking for lazy values (#2910).
+* Corrected the reported error for non linear patterns.
+* Fixed `Inf`/`Lazy` unification: they are no longer treated as equal without
+  conversion, and required `force`/`delay` wrappers are now inserted or removed
+  automatically when converting between them (#3938).
 
 ### Building/Packaging changes
 
