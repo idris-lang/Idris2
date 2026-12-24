@@ -115,7 +115,9 @@ collapseSpecialDirs [<] = [<]
 
 ||| Given a path, removes trailing separators and current directory identifiers, '.'.
 cleanPath : String -> String
-cleanPath = show . the (Path -> Path) { hasTrailSep := False, body $= cast . collapseSpecialDirs . cast } . parse
+cleanPath path =
+  if isPlainPath path then path
+     else show $ the (Path -> Path) { hasTrailSep := False, body $= cast . collapseSpecialDirs . cast } $ parse path
 
 ||| Return the basename and extension used *if* given filename is a valid idris filename.
 |||
@@ -195,11 +197,18 @@ nsToPath : {auto c : Ref Ctxt Defs} ->
 nsToPath loc ns
     = do bdir <- ttcBuildDirectory
          ttcs <- extraSearchDirectories
-         let fnameBase = ModuleIdent.toPath ns
-         let fs = map (\p => cleanPath $ p </> fnameBase <.> "ttc") (bdir :: ttcs)
-         Just f <- firstAvailable fs
+         let fname = ModuleIdent.toPath ns <.> "ttc"
+         Just f <- search fname (bdir :: ttcs)
             | Nothing => pure (Left (ModuleNotFound loc ns))
          pure (Right f)
+  where
+    -- There can be many directories, so only name the files that are tried.
+    search : String -> List String -> Core (Maybe String)
+    search fname [] = pure Nothing
+    search fname (p :: ps)
+        = do Just f <- firstAvailable [cleanPath $ p </> fname]
+                 | Nothing => search fname ps
+             pure (Just f)
 
 -- Given a namespace, return the path to the source module relative
 -- to the working directory, if the module exists.
