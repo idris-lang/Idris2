@@ -737,7 +737,7 @@ prepareExp ctm
          inidx <- resolveName (UN $ Basic "[input]")
          (tm, ty) <- elabTerm inidx InExpr [] (MkNested [])
                                  Env.empty ttimpWithIt Nothing
-         tm_erased <- linearCheck replFC linear True Env.empty tm
+         tm_erased <- linearCheck replFC linear Erase Env.empty tm
          compileAndInlineAll
          pure tm_erased
 

@@ -122,6 +122,7 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed weighted edit distance for empty strings (name suggestions)
 * Fixed generated names from record updates leaking into hole contexts
   and being usable in source code (#3960).
+* Fixed incorrect runtime case tree building caused by erasure (#1974, #2790).
 
 ### Building/Packaging changes
 
