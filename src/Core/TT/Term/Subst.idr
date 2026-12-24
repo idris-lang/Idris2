@@ -132,3 +132,19 @@ substs dropped env tm = substTerm dropped zero env tm
 export
 subst : Term vars -> Term (Scope.bind vars x) -> Term vars
 subst val tm = substs (suc zero) (Subst.single val) tm
+
+public export
+substMeta : {vars : _} -> Term vars -> List (Term vars) ->
+                  Maybe (Term vars)
+substMeta tm args = go tm args zero (Subst.empty {tm = Term})
+  where
+    go : {drop, vars : _} ->
+         Term (Scope.addInner vars drop) -> List (Term vars) ->
+         SizeOf drop -> SubstEnv drop vars ->
+         Maybe (Term vars)
+    go (Bind _ _ (Lam {}) sc) (a :: as) drop env
+        = go sc as (suc drop) (Subst.bind {tm = Term} env a)
+    go (Bind _ _ (Let _ _ val _) sc) as drop env
+        = assert_total $ go (subst val sc) as drop env
+    go rhs [] drop env = Just (substs drop env rhs)
+    go _ _ _ _ = Nothing
