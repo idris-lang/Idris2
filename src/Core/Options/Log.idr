@@ -49,7 +49,6 @@ knownTopics = [
     ("compile.casetree.clauses", Nothing),
     ("compile.casetree.getpmdef", Nothing),
     ("compile.casetree.intermediate", Nothing),
-    ("compile.casetree.measure", Just "Log the node counts of each runtime case tree."),
     ("compile.casetree.missing", Just "Log when we add an error case for uncovered branches."),
     ("compile.casetree.partition", Nothing),
     ("compile.casetree.pick", Nothing),

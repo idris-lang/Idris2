@@ -59,6 +59,10 @@ record TTCFile extra where
   foreignExports : List (Name, (List (String, String)))
   extraData : extra
 
+HasNames (Int, FC, Name) where
+  full c (i, fc, n) = pure (i, fc, !(full c n))
+  resolved c (i, fc, n) = pure (i, fc, !(resolved c n))
+
 HasNames (Name, Bool) where
   full c (n, b) = pure (!(full c n), b)
   resolved c (n, b) = pure (!(resolved c n), b)
@@ -258,9 +262,8 @@ getSaveDefs modns (n :: ns) acc defs
     = do Just gdef <- lookupCtxtExact n (gamma defs)
               | Nothing => getSaveDefs modns ns acc defs -- 'n' really should exist though!
          -- No need to save builtins
-         case definition gdef of
-              Builtin _ => getSaveDefs modns ns acc defs
-              _ => do bin <- initBinaryS 16384
+         do
+                      bin <- initBinaryS 16384
                       toBuf (trimNS modns !(full (gamma defs) gdef))
                       b <- get Bin
                       getSaveDefs modns ns ((trimName (fullname gdef), b) :: acc) defs

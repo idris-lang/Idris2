@@ -3,7 +3,6 @@ module Idris.REPL
 import Compiler.Common
 import Compiler.Inline
 
-import Core.Case.CaseTree
 import Core.CompileExpr
 import Core.CompileExpr.Pretty
 import Core.Context.Pretty
@@ -14,9 +13,8 @@ import Core.Metadata
 import Core.TT.Views
 import Core.Termination
 import Core.Unify
-import Core.Value
-
-import Core.SchemeEval
+import Core.Evaluate.Value
+import Core.Evaluate
 
 import Parser.Unlit
 
@@ -56,21 +54,21 @@ import TTImp.BindImplicits
 import TTImp.ProcessDecls
 
 import Data.Maybe
+import Data.Stream
 import Data.String
+
+import System
+import System.File
+
 import Libraries.Data.NatSet
 import Libraries.Data.NameMap
 import Libraries.Data.PosMap
 import Libraries.Data.String as L
-import Data.Stream
-import Data.String
 import Libraries.Data.SparseMatrix
 import Libraries.Data.Tap
 import Libraries.Data.WithDefault
 import Libraries.Utils.Path
 import Libraries.System.Directory.Tree
-
-import System
-import System.File
 
 %default covering
 
@@ -151,7 +149,7 @@ getEnvTerm : {vars : _} ->
              (vars' ** (Env Term vars', Term vars'))
 getEnvTerm (n :: ns) env (Bind fc x b sc)
     = if n == x
-         then getEnvTerm ns (b :: env) sc
+         then getEnvTerm ns (Env.bind env b) sc
          else (_ ** (env, Bind fc x b sc))
 getEnvTerm _ env tm = (_ ** (env, tm))
 
@@ -160,7 +158,7 @@ displayPatTerm : {auto c : Ref Ctxt Defs} ->
                  Defs -> ClosedTerm ->
                  Core String
 displayPatTerm defs tm
-    = do ptm <- resugarNoPatvars Env.empty !(normaliseHoles defs Env.empty tm)
+    = do ptm <- resugarNoPatvars Env.empty !(normaliseHoles Env.empty tm)
          pure (show ptm)
 
 setOpt : {auto c : Ref Ctxt Defs} ->
@@ -341,7 +339,7 @@ dropLamsTm : {vars : _} ->
              Nat -> Env Term vars -> Term vars ->
              (vars' ** (Env Term vars', Term vars'))
 dropLamsTm Z env tm = (_ ** (env, tm))
-dropLamsTm (S k) env (Bind _ _ b sc) = dropLamsTm k (b :: env) sc
+dropLamsTm (S k) env (Bind _ _ b sc) = dropLamsTm k (Env.bind env b) sc
 dropLamsTm _ env tm = (_ ** (env, tm))
 
 findInTree : FilePos -> Name -> PosMap (NonEmptyFC, Name) -> Maybe Name
@@ -419,8 +417,8 @@ inferAndElab emode itm env
        catch (do hide replFC (NS primIONS (UN $ Basic "::"))
                  hide replFC (NS primIONS (UN $ Basic "Nil")))
              (\err => pure ())
-       (tm , gty) <- elabTerm inidx emode [] (MkNested []) env ttimpWithIt Nothing
-       ty <- getTerm gty
+       (tm , gty) <- elabTerm inidx emode [] (NestedNames.empty) env ttimpWithIt Nothing
+       ty <- quote env gty
        pure (tm `WithType` ty)
 
 processEdit : {auto c : Ref Ctxt Defs} ->
@@ -444,7 +442,7 @@ processEdit (TypeAt line col name)
          -- Get the Doc for the result
          globalResult <- case globals of
            [] => pure Nothing
-           ts => do tys <- traverse (displayType False defs) ts
+           ts => do tys <- traverse (displayType False) ts
                     pure $ Just (vsep $ map (reAnnotate Pretty.Syntax) tys)
 
          -- Lookup the name locally (The name at the specified position)
@@ -453,7 +451,7 @@ processEdit (TypeAt line col name)
          case (globalResult, localResult) of
               -- Give precedence to the local name, as it shadows the others
               (_, Just (n, _, type)) => pure $ DisplayEdit $
-                prettyLocalName n <++> colon <++> !(reAnnotate Syntax <$> displayTerm defs type)
+                prettyLocalName n <++> colon <++> !(reAnnotate Syntax <$> displayTerm type)
               (Just globalDoc, Nothing) => pure $ DisplayEdit $ globalDoc
               (Nothing, Nothing) => undefinedName replFC name
 
@@ -583,19 +581,19 @@ processEdit (Refine upd line hole e)
                     let pcall = papply replFC e new_holes
 
                     -- We're desugaring it to the corresponding TTImp
-                    icall <- desugar AnyExpr (lhsCtxt <>> []) pcall
+                    icall <- desugar AnyExpr lhsCtxt pcall
 
                     -- We're checking this term full of holes against the type of the hole
                     -- TODO: branch before checking the expression fits
                     --       so that we can cleanly recover in case of error
-                    let gty = gnf env htyInLhsCtxt
-                    ccall <- checkTerm hidx {-is this correct?-} InExpr [] (MkNested []) env icall gty
+                    let gty = !(nf env htyInLhsCtxt)
+                    ccall <- checkTerm hidx {-is this correct?-} InExpr [] (NestedNames.empty) env icall gty
 
                     -- And then we normalise, unelab, resugar the resulting term so
                     -- that solved holes are replaced with their solutions
                     -- (we need to re-read the context because elaboration may have added solutions to it)
                     defs <- get Ctxt
-                    ncall <- normaliseHoles defs env ccall
+                    ncall <- normaliseHoles env ccall
                     pcall <- resugar env ncall
                     syn <- get Syn
                     let brack = elemBy (\x, y => dropNS x == dropNS y) hole (bracketholes syn)
@@ -621,11 +619,11 @@ processEdit (ExprSearch upd line name hints)
                      if upd
                         then updateFile (proofSearch name (show itm') (integerToNat (cast (line - 1))))
                         else pure $ DisplayEdit (prettyBy Syntax itm')
-              [(n, nidx, PMDef pi [] (STerm _ tm) _ _)] =>
+              [(n, nidx, Function pi tm _ _)] =>
                   case holeInfo pi of
                        NotHole => pure $ EditError "Not a searchable hole"
                        SolvedHole locs =>
-                          do let (_ ** (env, tm')) = dropLamsTm locs Env.empty !(normaliseHoles defs Env.empty tm)
+                          do let (_ ** (env, tm')) = dropLamsTm locs Env.empty !(normaliseHoles Env.empty tm)
                              itm <- resugar env tm'
                              let itm'= ifThenElse brack (addBracket replFC itm) itm
                              if upd
@@ -735,11 +733,11 @@ prepareExp ctm
     = do ttimp <- desugar AnyExpr [] (PApp replFC (PRef replFC (UN $ Basic "unsafePerformIO")) ctm)
          let ttimpWithIt = ILocal replFC !getItDecls ttimp
          inidx <- resolveName (UN $ Basic "[input]")
-         (tm, ty) <- elabTerm inidx InExpr [] (MkNested [])
+         (tm, ty) <- elabTerm inidx InExpr [] (NestedNames.empty)
                                  Env.empty ttimpWithIt Nothing
-         tm_erased <- linearCheck replFC linear True Env.empty tm
+         linearCheck replFC linear Env.empty tm
          compileAndInlineAll
-         pure tm_erased
+         pure tm
 
 processLocal : {vars : _} ->
              {auto c : Ref Ctxt Defs} ->
@@ -788,7 +786,7 @@ execDecls decls = do
       i <- desugarDecl [] decl
       inidx <- resolveName (UN $ Basic "[defs]")
       _ <- newRef EST (initEStateSub inidx Env.empty Refl)
-      processLocal [] (MkNested []) Env.empty !getItDecls i
+      processLocal [] (NestedNames.empty) Env.empty !getItDecls i
 
 export
 compileExp : {auto c : Ref Ctxt Defs} ->
@@ -835,8 +833,8 @@ loadMainFile f
 ||| using that evaluation mode
 replEval : {auto c : Ref Ctxt Defs} ->
            {vs : _} ->
-           REPLEval -> Defs -> Env Term vs -> Term vs -> Core (Term vs)
-replEval NormaliseAll = normaliseOpts ({ strategy := CBV } withAll)
+           REPLEval -> Env Term vs -> Term vs -> Core (Term vs)
+replEval NormaliseAll = normaliseAll
 replEval _ = normalise
 
 ||| Produce the normal form of a PTerm, along with its inferred type
@@ -851,15 +849,58 @@ inferAndNormalize : {auto c : Ref Ctxt Defs} ->
 inferAndNormalize emode itm
   = do (tm `WithType` ty) <- inferAndElab (elabMode emode) itm Env.empty
        logTerm "repl.eval" 10 "Elaborated input" tm
-       defs <- get Ctxt
        let norm = replEval emode
-       ntm <- norm defs Env.empty tm
+       ntm <- norm Env.empty tm
        logTermNF "repl.eval" 5 "Normalised" Env.empty ntm
-       pure $ ntm `WithType` ty
+       -- idris2/misc/import005 requires the avoiding of
+       -- function body showing if no args had been passed
+       dtm <- displayTerm tm ntm
+       pure $ dtm `WithType` ty
   where
     elabMode : REPLEval -> ElabMode
     elabMode EvalTC = InType
     elabMode _ = InExpr
+
+    functionArity : Name -> Core (Maybe Nat)
+    functionArity n
+        = do defs <- get Ctxt
+             Just def <- lookupCtxtExact n (gamma defs)
+                  | Nothing => pure Nothing
+             let Function _ fn _ pats = definition def
+                  | _ => pure Nothing
+             -- We have to count arity by pats (if available)
+             -- due of idris2/evaluator/evaluator004.
+             -- Use binder counting as a fallback.
+             pure $ Just $ fromMaybe (countArgs fn) (pats >>= clauseArity)
+      where
+        clauseArity : List Clause -> Maybe Nat
+        clauseArity [] = Nothing
+        clauseArity (MkClause _ lhs _ :: _)
+            = Just $ length $ snd $ getFnArgsSpine lhs
+
+        countArgs : Term vars -> Nat
+        countArgs (Bind _ _ (Lam {}) sc) = S (countArgs sc)
+        countArgs _ = 0
+
+    displayTerm : Term Scope.empty -> Term Scope.empty ->
+                  Core (Term Scope.empty)
+    displayTerm orig ntm =
+      case getFnArgsSpine orig of
+        -- fn x = x
+        -- > fn (prints "fn")
+        -- > fn _ (prints x)
+        -- fn = \x => x
+        -- > fn (prints binder)
+        -- > fn _ (prints x)
+        (Ref _ _ n, [<]) =>
+          case ntm of
+            Bind _ _ (Lam {}) _ => do
+              Just arity <- functionArity n
+                   | Nothing => pure ntm
+              pure $ if arity == Z then ntm else orig
+            _ => pure ntm
+        _ => pure ntm
+
 
 
 ||| Process a single `REPLCmd`
@@ -879,13 +920,6 @@ process (Eval itm)
          let emode = evalMode opts
          case emode of
             Execute => do ignore (execExp itm); pure (Executed itm)
-            Scheme =>
-              do (tm `WithType` ty) <- inferAndElab InExpr itm Env.empty
-                 qtm <- logTimeWhen !getEvalTiming 0 "Evaluation" $
-                           (do nf <- snfAll Env.empty tm
-                               quote Env.empty nf)
-                 itm <- logTimeWhen False 0 "Resugar" $ resugar Env.empty qtm
-                 pure (Evaluated itm Nothing)
             _ =>
               do (ntm `WithType` ty) <- logTimeWhen !getEvalTiming 0 "Evaluation" $
                                            inferAndNormalize emode itm
@@ -896,11 +930,11 @@ process (Eval itm)
                  evalResultName <- DN "it" <$> genName "evalResult"
                  ignore $ addDef evalResultName
                    $ newDef replFC evalResultName top Scope.empty ty defaulted
-                   $ PMDef defaultPI Scope.empty (STerm 0 ntm) (STerm 0 ntm) []
+                   $ Function defaultPI ntm ntm Nothing
                  addToSave evalResultName
                  put ROpts ({ evalResultName := Just evalResultName } opts)
                  if showTypes opts
-                    then do ity <- resugar Env.empty !(norm defs Env.empty ty)
+                    then do ity <- resugar Env.empty !(norm Env.empty ty)
                             pure (Evaluated itm (Just ity))
                     else pure (Evaluated itm Nothing)
 process (Check (PRef fc (UN (Basic "it"))))
@@ -912,14 +946,14 @@ process (Check (PRef fc fn))
     = do defs <- get Ctxt
          case !(lookupCtxtName fn (gamma defs)) of
               [] => undefinedName fc fn
-              ts => do tys <- traverse (displayType False defs) ts
+              ts => do tys <- traverse (displayType False) ts
                        pure (Printed $ vsep $ map (reAnnotate Syntax) tys)
 process (Check itm)
     = do (tm `WithType` ty) <- inferAndElab InExpr itm Env.empty
          defs <- get Ctxt
-         itm <- resugar Env.empty !(normaliseHoles defs Env.empty tm)
-         -- ty <- getTerm gty
-         ity <- resugar Env.empty !(normalise defs Env.empty ty)
+         itm <- resugar Env.empty !(normaliseHoles Env.empty tm)
+         -- ty <- quote env gty
+         ity <- resugar Env.empty !(normalise Env.empty ty)
          pure (TermChecked itm ity)
 process (CheckWithImplicits itm)
     = do showImplicits <- showImplicits <$> getPPrint
@@ -931,7 +965,7 @@ process (PrintDef (PRef fc fn))
     = do defs <- get Ctxt
          case !(lookupCtxtName fn (gamma defs)) of
               [] => undefinedName fc fn
-              ts => do defs <- traverse (displayPats False defs) ts
+              ts => do defs <- traverse (displayPats False) ts
                        pure (Printed $ vsep $ map (reAnnotate Syntax) defs)
 process (PrintDef t)
     = case !(getDocsForImplementation t) of
@@ -978,8 +1012,9 @@ process (TypeSearch searchTerm)
          let curr = currentNS defs
          let ctxt = gamma defs
          rawTy <- desugar AnyExpr [] searchTerm
-         bound <- piBindNames replFC [] rawTy
-         (ty, _) <- elabTerm 0 InType [] (MkNested []) Env.empty bound Nothing
+         bound <- bindTypeNames replFC [] [] rawTy
+         (ty, _) <- elabTerm 0 InType [] (NestedNames.empty) Env.empty
+                      (IBindHere replFC (PI erased) bound) Nothing
          ty' <- toResolvedNames ty
          filteredDefs <-
            do names   <- allNames ctxt
@@ -1187,7 +1222,6 @@ mutual
       prompt EvalTC = "[tc] "
       prompt NormaliseAll = ""
       prompt Execute = "[exec] "
-      prompt Scheme = "[scheme] "
 
   export
   handleMissing' : MissedResult -> String

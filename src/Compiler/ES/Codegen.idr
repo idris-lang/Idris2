@@ -1,11 +1,10 @@
 module Compiler.ES.Codegen
 
-import Compiler.Common
 import Core.CompileExpr
 import Core.Directory
 import Core.Env
-import Data.String
-import Data.SortedMap
+
+import Compiler.Common
 import Compiler.ES.Ast
 import Compiler.ES.Doc
 import Compiler.ES.ToAst
@@ -13,14 +12,19 @@ import Compiler.ES.TailRec
 import Compiler.ES.State
 import Compiler.NoMangle
 import Protocol.Hex
-import Libraries.Data.String.Extra
 
 import Idris.Pretty.Annotations
 import Idris.Syntax
 import Idris.Doc.String
 
 import Data.String
+import Data.SortedMap
+import Data.String
 import Data.Vect
+
+import Libraries.Data.String.Extra
+
+%hide Core.TT.Term.Tag
 
 --------------------------------------------------------------------------------
 --          Utilities

@@ -2,9 +2,8 @@
 0
 ------
 Main> Main.toNat
-Arguments [{arg:1}, {arg:2}]
-Compile time tree: case {arg:1} of
-  Z => case {arg:2} of
+Compile time tree: \{arg:1}, {arg:2} => case {arg:1}[1] : Nat of
+  Z => case {arg:2}[0] : () of
     MkUnit => 1
     _ => 0
   _ => 0

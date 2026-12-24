@@ -1,0 +1,3 @@
+. ../../../testutils.sh
+
+run Error027_04.idr

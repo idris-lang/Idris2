@@ -1,7 +1,6 @@
 1/1: Building Issue2341 (Issue2341.idr)
 Main> 0 Main.smallStep
-Arguments [{arg:1}, {arg:2}]
-Compile time tree: case {arg:2} of
+Compile time tree: \{arg:1}, {arg:2} => case {arg:2}[0] : Tm [<] {arg:1} of
   True {e:1} {e:2} => ?smallStep_rhs_0 [locals in scope: {e:1}, {arg:1}]
   False {e:3} {e:4} => ?smallStep_rhs_1 [locals in scope: {e:3}, {arg:1}]
   If {e:5} {e:6} {e:7} {e:8} {e:9} {e:10} => ?smallStep_rhs_2 [locals in scope: {arg:1}, {e:10}, {e:9}, {e:8}, {e:6}]
