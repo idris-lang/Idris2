@@ -39,6 +39,12 @@ keepBinder KeepAs = True
 keepBinder (Holes _) = True
 keepBinder _ = False
 
+isUnmatched : Value f vars -> Core Bool
+isUnmatched (VBind fc _ (Lam {}) sc)
+  = isUnmatched !(sc $ pure $ VErased fc Placeholder)
+isUnmatched (VUnmatched {}) = pure True
+isUnmatched _ = pure False
+
 export
 apply : FC -> Value f vars -> RigCount -> Core (Glued vars) -> Core (Glued vars)
 apply fc (VBind _ _ (Lam _ _ _ _) sc) _ arg = sc arg
@@ -405,11 +411,14 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
                 | Nothing => do logC "eval.stuck.outofscope" 5 $ do
                                   n' <- toFullNames n
                                   pure $ "Stuck function: " ++ show n'
-                                pure (vRef fc nt n)
+                                pure stuckRef
            let Function fi fn _ _ = definition def
-                | res => do pure (vRef fc nt n)
+                | res => do pure stuckRef
            if alwaysReduce fi || (reduceForTC eflags (flags def))
-              then do eval locs env (embed fn)
+              then do res <- eval locs env (embed fn)
+                      if !(isUnmatched res)
+                         then pure stuckRef
+                         else pure res
               else do
                       pure $ VApp fc nt n [<] $
                           do res <- eval locs env (embed fn)
@@ -418,6 +427,9 @@ parameters {auto c : Ref Ctxt Defs} (eflags : EvalFlags)
       reduceForTC : EvalFlags -> List DefFlag -> Bool
       reduceForTC Totality f = elem TCInline f
       reduceForTC _ _ = False
+
+      stuckRef : Value f vars
+      stuckRef = vRef fc nt n
 
   evalBind : {vars, free: _} -> LocalEnv free vars ->
          Env Term vars ->
