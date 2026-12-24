@@ -569,10 +569,13 @@ postOptions : {auto c : Ref Ctxt Defs} ->
               {auto s : Ref Syn SyntaxInfo} ->
               {auto o : Ref ROpts REPLOpts} ->
               {auto m : Ref MD Metadata} ->
+              {auto e : Ref ExitCode ExitCode} ->
               REPLResult -> PostSession -> Core ControlFlow
--- In case of error loading the output file, we abort immediately without doing anything
+-- In case of error loading the main file when an output file was given,
+-- record the failure and abort immediately without doing anything else
 postOptions res@(ErrorLoadingFile {}) (MkPostSession _ (Just _) _ _)
-    = pure Abort
+    = do put ExitCode (ExitFailure 1)
+         pure Abort
 -- otherwise, we compile the file and
 -- either :
 -- - execute the given expression
@@ -583,13 +586,21 @@ postOptions res@(ErrorLoadingFile {}) (MkPostSession _ (Just _) _ _)
 postOptions _ (MkPostSession check out ex runRepl)
     = do controlFlow <- newRef ControlFlow Continue
          whenJust out $ \ outfile => do
-             ignore $ compileExp (PRef EmptyFC (UN $ Basic "main")) outfile
+             res <- compileExp (PRef EmptyFC (UN $ Basic "main")) outfile
+             case res of
+                  CompilationFailed =>
+                      throw $ UserError "Code generation failed"
+                  _ => pure ()
              put ControlFlow Abort
          flip traverse_ (reverse ex) $ \ expr => do
              setCurrentElabSource expr
              let Right (_, _, e) = runParser (Virtual Interactive) Nothing expr $ aPTerm <* eoi
                    | Left err => throw err
-             ignore $ execExp e
+             res <- execExp e
+             case res of
+                  CompilationFailed =>
+                      throw $ UserError "Code generation failed"
+                  _ => pure ()
              put ControlFlow Abort
          when check $
              put ControlFlow Abort

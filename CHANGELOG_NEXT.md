@@ -123,6 +123,7 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed generated names from record updates leaking into hole contexts
   and being usable in source code (#3960).
 * Fixed incorrect runtime case tree building caused by erasure (#1974, #2790).
+* Fix: Exit non-zero when post-session code generation or the build fails
 
 ### Building/Packaging changes
 
