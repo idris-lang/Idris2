@@ -22,6 +22,7 @@ record EvalOpts where
   reduceLimit : List (Name, Nat) -- reduction limits for given names. If not
                      -- present, no limit
   strategy : EvalOrder
+  runtime : Bool -- use runtime tree
 
 export
 defaultOpts : EvalOpts
@@ -34,8 +35,8 @@ defaultOpts = MkEvalOpts
     , fuel = Nothing
     , reduceLimit = []
     , strategy = CBN
+    , runtime = False
     }
-
 export
 withHoles : EvalOpts
 withHoles = MkEvalOpts
@@ -47,6 +48,7 @@ withHoles = MkEvalOpts
     , fuel = Nothing
     , reduceLimit = []
     , strategy = CBN
+    , runtime = False
     }
 
 export
@@ -60,6 +62,7 @@ withAll = MkEvalOpts
     , fuel = Nothing
     , reduceLimit = []
     , strategy = CBN
+    , runtime = False
     }
 
 export
@@ -73,6 +76,7 @@ withArgHoles = MkEvalOpts
     , fuel = Nothing
     , reduceLimit = []
     , strategy = CBN
+    , runtime = False
     }
 
 export
@@ -82,6 +86,10 @@ tcOnly = { tcInline := True } withArgHoles
 export
 onLHS : EvalOpts
 onLHS = { removeAs := False } defaultOpts
+
+export
+withRuntimeTree : EvalOpts
+withRuntimeTree = { runtime := True } defaultOpts
 
 export
 cbn : EvalOpts

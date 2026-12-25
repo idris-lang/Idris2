@@ -713,25 +713,6 @@ Ord a => Ord (SnocList a) where
         EQ => compare x y
         c  => c
 
--- This works quickly because when string-concat builds the result, it allocates
--- enough room in advance so there's only one allocation, rather than lots!
---
--- Like fastUnpack, this function won't reduce at compile time.
--- If you need to concatenate strings at compile time, use Prelude.concat.
-%foreign
-  "scheme:string-concat"
-  "RefC:fastConcat"
-  "javascript:lambda:(xs)=>__prim_idris2js_array(xs).join('')"
-export
-fastConcat : List String -> String
-
-%transform "fastConcat" concat {t = List} {a = String} = fastConcat
-
--- The same for concatMap: Foldable List's foldMap is a left fold, so over a
--- list the String and List monoids copy their accumulator at every step.
-%transform "fastConcatMap" concatMap {t = List} {m = String} f xs = fastConcat (map f xs)
-%transform "listConcatMap" concatMap {t = List} {m = List b} f xs = listBindOnto f [] xs
-
 ||| Check if something is a member of a list using a custom comparison.
 public export
 elemBy : Foldable t => (a -> a -> Bool) -> a -> t a -> Bool
@@ -899,6 +880,25 @@ Semigroup String where
 public export
 Monoid String where
   neutral = ""
+
+-- This works quickly because when string-concat builds the result, it allocates
+-- enough room in advance so there's only one allocation, rather than lots!
+--
+-- Like fastUnpack, this function won't reduce at compile time.
+-- If you need to concatenate strings at compile time, use Prelude.concat.
+%foreign
+  "scheme:string-concat"
+  "RefC:fastConcat"
+  "javascript:lambda:(xs)=>__prim_idris2js_array(xs).join('')"
+export
+fastConcat : List String -> String
+
+%transform "fastConcat" concat {t = List} {a = String} = fastConcat
+
+-- The same for concatMap: Foldable List's foldMap is a left fold, so over a
+-- list the String and List monoids copy their accumulator at every step.
+%transform "fastConcatMap" concatMap {t = List} {m = String} f xs = fastConcat (map f xs)
+%transform "listConcatMap" concatMap {t = List} {m = List b} f xs = listBindOnto f [] xs
 
 ----------------
 -- CHARACTERS --

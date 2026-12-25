@@ -46,13 +46,17 @@ checkDot rig elabinfo nest env fc reason tm Nothing
     = throw (GenericMsg fc ("Dot pattern not valid here (unknown type) "
                             ++ show tm))
 checkDot rig elabinfo nest env fc reason tm (Just gexpty)
-    = case elabMode elabinfo of
-        InLHS _ =>
-          do (wantedTm, wantedTy) <- check rig
+    = if dotAllowed (elabMode elabinfo)
+        then do (wantedTm, wantedTy) <- check rig
                                               ({ elabMode := InExpr }
                                                   elabinfo)
                                               nest env
                                               tm (Just gexpty)
-             registerDot rig env fc reason wantedTm gexpty
-        _ => throw (GenericMsg fc ("Dot pattern not valid here (Not LHS) "
+                registerDot rig env fc reason wantedTm gexpty
+        else throw (GenericMsg fc ("Dot pattern not valid here (Not LHS) "
                                    ++ show tm))
+  where
+    dotAllowed : ElabMode -> Bool
+    dotAllowed (InLHS _) = True
+    dotAllowed InTransform = True
+    dotAllowed _ = False
