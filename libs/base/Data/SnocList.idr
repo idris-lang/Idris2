@@ -14,8 +14,6 @@ public export
 Cast (List a) (SnocList a) where
   cast xs = Lin <>< xs
 
-%transform "fastConcat" concat {t = SnocList} {a = String} = fastConcat . cast
-
 ||| Transform to a list but keeping the contents in the spine order (term depth).
 public export
 asList : SnocList type -> List type
@@ -105,6 +103,8 @@ Foldable SnocList where
   toList = (<>> [])
 
   foldMap f = foldr (\v,acc => f v <+> acc) neutral
+
+%transform "fastConcat" concat {t = SnocList} {a = String} = fastConcat . cast
 
 public export
 Applicative SnocList where
