@@ -1158,6 +1158,19 @@ mutual
       = do cs <- unify (lower mode) fc env vx vy
            cs' <- unifySpine (lower mode) fc env spx spy
            pure (union cs cs')
+  -- Restore the pre-Yaffle behaviour of unifying the arguments of the same
+  -- case block in InMatch/InSearch.
+  -- https://github.com/idris-lang/Idris2/commit/1fd92f5518f8eba3839adbd268fd77fad5c114b1#diff-dae10791c9d7db247527e25c4fedc8cdfe4760de73c99554550c7a3abd4daf5dR950
+  unifyNotMetavar mode fc env x@(VCase _ (CaseBlock n) _ sc ty _)
+                              y@(VCase _ (CaseBlock n') _ sc' ty' _)
+      = if n == n' && (umode mode == InMatch || umode mode == InSearch)
+           -- Conversion alone cannot solve holes in the scrutinee and its type.
+           -- https://github.com/idris-lang/Idris2/commit/ffbea6d160819479b7b4137c81a3400cf6e459e1
+           then do cs <- unify (lower mode) fc env sc sc'
+                   cs' <- unify (lower mode) fc env ty ty'
+                   c <- unifyIfEq True fc mode env (asGlued x) (asGlued y)
+                   pure (union c (union cs cs'))
+           else unifyIfEq True fc mode env (asGlued x) (asGlued y)
   unifyNotMetavar mode fc env x@(VCase{}) y@(VCase{})
       = unifyIfEq True fc mode env (asGlued x) (asGlued y)
   -- Remaining applications are stuck. Try conversion first -- in particular,
