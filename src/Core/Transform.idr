@@ -48,6 +48,9 @@ match ms (Local _ _ idx p) val = addMatch idx p val ms
 match ms (App _ f a) (App _ f' a')
     = do ms' <- match ms f f'
          match ms' a a'
+-- Dotted arguments can be inferred from the other arguments,
+-- so there is no need to match them.
+match ms (Erased _ (Dotted _)) _ = Just ms
 match ms x (Erased _ (Dotted y)) = match ms x y
 match ms _ (Erased {}) = Just ms
 match ms x y
