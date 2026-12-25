@@ -44,11 +44,12 @@ addMatch idx p val ms
 -- to do here!
 match : MatchVars vars vs ->
         Term vars -> Term vs -> Maybe (MatchVars vars vs)
-match ms (Local _ _ idx p) val
-    = addMatch idx p val ms
+match ms (Local _ _ idx p) val = addMatch idx p val ms
 match ms (App _ f a) (App _ f' a')
     = do ms' <- match ms f f'
          match ms' a a'
+match ms x (Erased _ (Dotted y)) = match ms x y
+match ms _ (Erased {}) = Just ms
 match ms x y
     = if eqTerm x y
          then Just ms
