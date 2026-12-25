@@ -24,7 +24,9 @@ public export
 sumR : Num a => Foldable f => f a -> a
 sumR = foldr (+) 0
 
-%transform "sumR/sum" sumR = sum
+-- We must specify `f`, since `sum` and `sumR` need not produce the same
+-- result for an arbitrary `Foldable` instance.
+%transform "sumR/sum" sumR {f = Vect n} = sum
 
 ||| A function H : forall n. Vect n A -> B preserving the structure of vectors over A
 public export
