@@ -39,7 +39,7 @@ mutual
        IPi : FC -> (mult : Count) -> (info : PiInfo TTImp) -> (binder : Maybe Name) ->
              (argTy : TTImp) -> (retTy : TTImp) -> TTImp
        ||| A lambda abstraction, of the form`\(mult binder : argTy) => retTy`, with implicitness determined by `info`
-       ILam : FC -> (mult : Count) -> (info : PiInfo TTImp) -> (binder : Maybe Name) ->
+       ILam : FC -> (mult : Maybe Count) -> (info : PiInfo TTImp) -> (binder : Maybe Name) ->
               (argTy : TTImp) -> (lamTy : TTImp) -> TTImp
        ||| A let binding, of the form `let mult var : nTy = nVal in scope`
        ILet : FC -> (lhsFC : FC) -> (mult : Count) -> (var : Name) ->
@@ -693,7 +693,7 @@ mutual
           ++ " -> \{assert_total $ show retTy}"
     showPrec d (ILam fc rig pinfo x argTy lamTy)
       = showParens (d > Open) $
-          "\\ \{showCount rig $ show (fromMaybe (UN Underscore) x)} => \{show lamTy}"
+          "\\ \{maybe id showCount rig $ show (fromMaybe (UN Underscore) x)} => \{show lamTy}"
     showPrec d (ILet fc lhsFC rig nm nTy nVal scope)
       = showParens (d > Open) $
           "let \{showCount rig (show nm)} : \{show nTy} = \{show nVal} in \{show scope}"

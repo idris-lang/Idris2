@@ -32,14 +32,14 @@ idTerm : TTImp
 idTerm = `( (\ x => x) )
 
 idTermTest : Auto.idTerm === let x : Name; x = UN (Basic "x") in
-                             ILam ? MW ExplicitArg (Just x) ? (IVar ? x)
+                             ILam ? Nothing ExplicitArg (Just x) ? (IVar ? x)
 idTermTest = Refl
 
 ------------------------------------------------------------------------------
 -- Unquoting: const function
 
 iLam : Maybe UserName -> TTImp -> TTImp -> TTImp
-iLam x a sc = ILam EmptyFC MW ExplicitArg (UN <$> x) a sc
+iLam x a sc = ILam EmptyFC Nothing ExplicitArg (UN <$> x) a sc
 
 iVar : UserName -> TTImp
 iVar x = IVar EmptyFC (UN x)
@@ -652,7 +652,7 @@ unquote (Call f xs)
   = foldl (IApp emptyFC) (IVar emptyFC (toName f))
   $ assert_total (map unquote xs)
 unquote (Lam n prf)
-  = ILam emptyFC MW ExplicitArg (Just $ toName (Bound n)) (Implicit emptyFC False)
+  = ILam emptyFC Nothing ExplicitArg (Just $ toName (Bound n)) (Implicit emptyFC False)
   $ unquote prf
 
 export
@@ -662,7 +662,7 @@ intros = go 0 where
   go : Nat -> List a -> TTImp -> TTImp
   go idx [] t = t
   go idx (_ :: as) t
-    = ILam emptyFC MW ExplicitArg (Just $ toName (Bound idx)) (Implicit emptyFC False)
+    = ILam emptyFC Nothing ExplicitArg (Just $ toName (Bound idx)) (Implicit emptyFC False)
     $ go (S idx) as t
 
 export

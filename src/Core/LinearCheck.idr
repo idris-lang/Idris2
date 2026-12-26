@@ -363,7 +363,7 @@ mutual
            (valv, valt, vs) <- lcheck (rig |*| rigc) mode env val
            pure (Let fc rigc valv tyv, tyt, vs)
   lcheckBinder rig mode env (Pi fc c x ty)
-      = do (tyv, tyt, _) <- lcheck (rig |*| c) mode env ty
+      = do (tyv, tyt, _) <- lcheck rig mode env ty
            pure (Pi fc c x tyv, tyt, [])
   lcheckBinder rig mode env (PVar fc c p ty)
       = do (tyv, tyt, _) <- lcheck erased mode env ty
