@@ -124,6 +124,7 @@ should target this file (`CHANGELOG_NEXT`).
   and being usable in source code (#3960).
 * Fixed incorrect runtime case tree building caused by erasure (#1974, #2790).
 * Added a check that the type of a case expression matches the expected type (#2354).
+* Fixed an internal error caused by using backticked names as prefix operators (#3550).
 
 ### Building/Packaging changes
 
