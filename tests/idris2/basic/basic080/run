@@ -1,0 +1,7 @@
+rm -rf build
+. ../../../testutils.sh
+
+check Issue2218.idr
+check Issue2354.idr
+check Issue2354-2.idr
+check --debug-elab-check Issue3867.idr

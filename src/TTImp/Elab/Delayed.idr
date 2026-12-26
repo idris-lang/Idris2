@@ -87,6 +87,10 @@ delayOnFailure fc rig env exp pred pri elab
                                             let nos' = noSolve ust
                                             put UST ({ noSolve := nos } ust)
                                             res <- elab True
+                                            -- TODO: Ideally, we should call checkExp to ensure that the result type
+                                            --       matches the expected type. However, this causes test regressions,
+                                            --       and we don't have a counterexample demonstrating that the check
+                                            --       is necessary.
                                             ust <- get UST
                                             put UST ({ noSolve := nos' } ust)
                                             pure res))) :: ) }
@@ -107,12 +111,12 @@ delayElab : {vars : _} ->
             {auto m : Ref MD Metadata} ->
             {auto u : Ref UST UState} ->
             {auto e : Ref EST (EState vars)} ->
-            FC -> RigCount -> Env Term vars ->
+            FC -> RigCount -> ElabInfo -> Env Term vars ->
             (expected : Maybe (Glued vars)) ->
             (pri : DelayReason) ->
             Core (Term vars, Glued vars) ->
             Core (Term vars, Glued vars)
-delayElab {vars} fc rig env exp pri elab
+delayElab {vars} fc rig elabinfo env exp pri elab
     = do ust <- get UST
          let nos = noSolve ust -- remember the holes we shouldn't solve
          nm <- genName "delayed"
@@ -126,7 +130,8 @@ delayElab {vars} fc rig env exp pri elab
                                               (do ust <- get UST
                                                   let nos' = noSolve ust
                                                   put UST ({ noSolve := nos } ust)
-                                                  res <- elab
+                                                  (restm, resty) <- elab
+                                                  res <- checkExp rig elabinfo env fc restm resty (Just expected)
                                                   ust <- get UST
                                                   put UST ({ noSolve := nos' } ust)
                                                   pure res)) :: ) }
