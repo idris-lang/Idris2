@@ -124,6 +124,11 @@ should target this file (`CHANGELOG_NEXT`).
   and being usable in source code (#3960).
 * Fixed incorrect runtime case tree building caused by erasure (#1974, #2790).
 * Added a check that the type of a case expression matches the expected type (#2354).
+* Fixed checking of lambdas with default implicit arguments:
+  holes in default values are solved, and mismatched defaults are rejected.
+* Fixed unsolved holes when inserting lambdas for default implicit arguments.
+* Made implicit lambda arguments compatible with default implicits.
+* Fixed source locations in error messages for inserted implicit lambdas (#3533).
 
 ### Building/Packaging changes
 
