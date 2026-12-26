@@ -101,6 +101,8 @@ apply fc (VCase cfc t r sc ty alts) q arg
                          pure (fs, sc))
     applyAlt arg (VConstCase fc c rhs) = VConstCase fc c <$> apply fc rhs q arg
     applyAlt arg (VDefaultCase fc rhs) = VDefaultCase fc <$> apply fc rhs q arg
+apply fc (VErased efc why) q arg
+    = pure $ VErased efc !(traverse @{%search} @{CORE} (\t => apply fc t q arg) why)
 -- Remaining cases would be ill-typed
 apply _ arg _ _ = pure (believe_me arg)
 
