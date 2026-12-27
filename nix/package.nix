@@ -99,4 +99,10 @@ stdenv.mkDerivation rec {
       --bash <($out/bin/idris2 --bash-completion-script idris2) \
       --zsh <($out/bin/idris2 --zsh-completion-script idris2) \
   '';
+
+  # Downstream projects may need the support library for one reason or another
+  # so it is offered as a passthru.
+  passthru = {
+    idris2Support = support;
+  };
 }
