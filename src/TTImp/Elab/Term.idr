@@ -39,32 +39,19 @@ insertImpLam : {auto c : Ref Ctxt Defs} ->
                Core RawImp
 insertImpLam {vars} env tm (Just ty) = bindLam tm ty
   where
-    -- If we can decide whether we need implicit lambdas without looking
-    -- at the normal form, do so
-    bindLamTm : RawImp -> Term vs -> Core (Maybe RawImp)
-    bindLamTm tm@(ILam _ _ Implicit _ _ _) (Bind fc n (Pi _ _ Implicit _) sc)
-        = pure (Just tm)
-    bindLamTm tm@(ILam _ _ AutoImplicit _ _ _) (Bind fc n (Pi _ _ AutoImplicit _) sc)
-        = pure (Just tm)
-    bindLamTm tm@(ILam _ _ (DefImplicit _) _ _ _) (Bind fc n (Pi _ _ (DefImplicit _) _) sc)
-        = pure (Just tm)
-    bindLamTm tm (Bind fc n (Pi _ c Implicit ty) sc)
-        = do n' <- genVarName (nameRoot n)
-             Just sc' <- bindLamTm tm sc
-                 | Nothing => pure Nothing
-             pure $ Just (ILam fc c Implicit (Just n') (Implicit fc False) sc')
-    bindLamTm tm (Bind fc n (Pi _ c AutoImplicit ty) sc)
-        = do n' <- genVarName (nameRoot n)
-             Just sc' <- bindLamTm tm sc
-                 | Nothing => pure Nothing
-             pure $ Just (ILam fc c AutoImplicit (Just n') (Implicit fc False) sc')
-    bindLamTm tm (Bind fc n (Pi _ c (DefImplicit _) ty) sc)
-        = do n' <- genVarName (nameRoot n)
-             Just sc' <- bindLamTm tm sc
-                 | Nothing => pure Nothing
-             pure $ Just (ILam fc c (DefImplicit (Implicit fc False))
-                                    (Just n') (Implicit fc False) sc')
-    bindLamTm tm exp
+    toRawImpPiInfo : FC -> PiInfo a -> PiInfo RawImp
+    toRawImpPiInfo fc = ($> Implicit fc False)
+
+    matchPiInfo : FC -> (lam : PiInfo RawImp) -> (pi : PiInfo b) -> Maybe (PiInfo RawImp)
+    matchPiInfo _ Explicit Explicit = Just Explicit
+    matchPiInfo _ Implicit Implicit = Just Implicit
+    matchPiInfo _ AutoImplicit AutoImplicit = Just AutoImplicit
+    matchPiInfo _ b@(DefImplicit _) (DefImplicit _) = Just b
+    matchPiInfo fc Implicit b@(DefImplicit _) = Just $ toRawImpPiInfo fc b
+    matchPiInfo _ _ _ = Nothing
+
+    tryDecide : RawImp -> Term vs -> Core (Maybe RawImp)
+    tryDecide tm exp
         = case getFn exp of
                Ref _ Func _ => pure Nothing -- might still be implicit
                TForce {} => pure Nothing
@@ -72,31 +59,45 @@ insertImpLam {vars} env tm (Just ty) = bindLam tm ty
                Bind _ _ (Lam {}) _ => pure Nothing
                _ => pure $ Just tm
 
+    -- If we can decide whether we need implicit lambdas without looking
+    -- at the normal form, do so
+    bindLamTm : RawImp -> Term vs -> Core (Maybe RawImp)
+
+    tryInsertImpLam : RawImp -> Term vs -> Core (Maybe RawImp)
+    tryInsertImpLam tm exp@(Bind _ n (Pi _ c b _) sc)
+        = if isImplicit b
+             then do n' <- genVarName (nameRoot n)
+                     sc' <- bindLamTm tm sc
+                     let fc = getFC tm
+                     pure $ ILam fc c (toRawImpPiInfo fc b) (Just n') (Implicit fc False) <$> sc'
+             else tryDecide tm exp
+    tryInsertImpLam tm exp = tryDecide tm exp
+
+    bindLamTm tm@(ILam fc c b n ty sc) exp@(Bind _ _ (Pi _ _ b' _) _)
+        = case matchPiInfo fc b b' of
+               Just b => pure $ Just $ ILam fc c b n ty sc
+               Nothing => tryInsertImpLam tm exp
+    bindLamTm tm exp = tryInsertImpLam tm exp
+
     bindLamNF : RawImp -> NF vars -> Core RawImp
-    bindLamNF tm@(ILam _ _ Implicit _ _ _) (NBind fc n (Pi _ _ Implicit _) sc)
-        = pure tm
-    bindLamNF tm@(ILam _ _ AutoImplicit _ _ _) (NBind fc n (Pi _ _ AutoImplicit _) sc)
-        = pure tm
-    bindLamNF tm (NBind fc n (Pi fc' c Implicit ty) sc)
-        = do defs <- get Ctxt
-             n' <- genVarName (nameRoot n)
-             sctm <- sc defs (toClosure defaultOpts env (Ref fc Bound n'))
-             sc' <- bindLamNF tm sctm
-             pure $ ILam fc c Implicit (Just n') (Implicit fc False) sc'
-    bindLamNF tm (NBind fc n (Pi fc' c AutoImplicit ty) sc)
-        = do defs <- get Ctxt
-             n' <- genVarName (nameRoot n)
-             sctm <- sc defs (toClosure defaultOpts env (Ref fc Bound n'))
-             sc' <- bindLamNF tm sctm
-             pure $ ILam fc c AutoImplicit (Just n') (Implicit fc False) sc'
-    bindLamNF tm (NBind fc n (Pi _ c (DefImplicit _) ty) sc)
-        = do defs <- get Ctxt
-             n' <- genVarName (nameRoot n)
-             sctm <- sc defs (toClosure defaultOpts env (Ref fc Bound n'))
-             sc' <- bindLamNF tm sctm
-             pure $ ILam fc c (DefImplicit (Implicit fc False))
-                              (Just n') (Implicit fc False) sc'
-    bindLamNF tm sc = pure tm
+
+    tryInsertImpLamNF : RawImp -> NF vars -> Core RawImp
+    tryInsertImpLamNF tm exp@(NBind _ n (Pi _ c b _) sc)
+        = if isImplicit b
+             then do defs <- get Ctxt
+                     n' <- genVarName (nameRoot n)
+                     let fc = getFC tm
+                     sctm <- sc defs (toClosure defaultOpts env (Ref fc Bound n'))
+                     sc' <- bindLamNF tm sctm
+                     pure $ ILam fc c (toRawImpPiInfo fc b) (Just n') (Implicit fc False) sc'
+             else pure tm
+    tryInsertImpLamNF tm _ = pure tm
+
+    bindLamNF tm@(ILam fc c b n ty sc) exp@(NBind _ _ (Pi _ _ b' _) _)
+        = case matchPiInfo fc b b' of
+               Just b => pure $ ILam fc c b n ty sc
+               Nothing => tryInsertImpLamNF tm exp
+    bindLamNF tm sc = tryInsertImpLamNF tm sc
 
     bindLam : RawImp -> Glued vars -> Core RawImp
     bindLam tm gty

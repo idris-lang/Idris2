@@ -132,6 +132,11 @@ should target this file (`CHANGELOG_NEXT`).
 * Fixed `Inf`/`Lazy` unification: they are no longer treated as equal without
   conversion, and required `force`/`delay` wrappers are now inserted or removed
   automatically when converting between them (#3938).
+* Fixed checking of lambdas with default implicit arguments:
+  holes in default values are solved, and mismatched defaults are rejected.
+* Fixed unsolved holes when inserting lambdas for default implicit arguments.
+* Made implicit lambda arguments compatible with default implicits.
+* Fixed source locations in error messages for inserted implicit lambdas (#3533).
 
 ### Building/Packaging changes
 

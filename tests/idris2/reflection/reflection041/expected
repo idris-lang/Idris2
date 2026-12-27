@@ -1,0 +1,13 @@
+1/1: Building InferDefaultValue (InferDefaultValue.idr)
+1/1: Building UnifyDefaultWithImplicit (UnifyDefaultWithImplicit.idr)
+1/1: Building InferPiWithDefault (InferPiWithDefault.idr)
+Main> Main.x : {default 42 _ : Int} -> Nat
+Main> 
+Bye for now!
+1/1: Building MismatchDefaultValue (MismatchDefaultValue.idr)
+Error: While processing right hand side of x. Error during reflection: When unifying:
+    {default 24 _ : Int} -> Nat
+and:
+    {default 42 _ : Int} -> Nat
+Mismatch between: 24 and 42.
+

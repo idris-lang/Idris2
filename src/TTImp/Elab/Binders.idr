@@ -212,11 +212,11 @@ checkLambda rig_in elabinfo nest env fc rigl info n argTy scope (Just expty_in)
                     -- check if elaborating the body solved the constraints we collected earlied
                     allCs <- constraints <$> get UST
                     let prunedConstraints = filter (not . isResolved allCs) lambdaConstraints
-                    if null prunedConstraints
-                       then pure (lamTerm, lamType)
-                       else do cty <- getTerm lamType
-                               ctm <- newConstant fc rig env lamTerm cty prunedConstraints
-                               pure (ctm, lamType)
+                    lamTerm <- if null prunedConstraints
+                                  then pure lamTerm
+                                  else do cty <- getTerm lamType
+                                          newConstant fc rig env lamTerm cty prunedConstraints
+                    checkExp rig elabinfo env fc lamTerm lamType (Just expty_in)
               _ => inferLambda rig elabinfo nest env fc rigl info n argTy scope (Just expty_in)
   where
     cleanFunctionType : Term vars -> Term vars
