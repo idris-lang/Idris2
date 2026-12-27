@@ -1,4 +1,5 @@
 3
+exit status 0
 ------
 Error: Expected end of input.
 
@@ -7,3 +8,4 @@ Error: Expected end of input.
  2 | + 2
      ^
 
+exit status 1

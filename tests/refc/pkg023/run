@@ -1,0 +1,5 @@
+. ../../testutils.sh
+
+# Capture the error on stderr and discard build progress on stdout.
+IDRIS2_CC=false idris2_no_clean --build test.ipkg 2>&1 >/dev/null
+echo "exit status $?"
