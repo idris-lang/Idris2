@@ -1,0 +1,5 @@
+. ../../testutils.sh
+
+# The idris2 helper would report the exit status of clean_names.
+IDRIS2_CC=/bin/false idris2_no_clean Main.idr -o main
+echo "exit status $?"
