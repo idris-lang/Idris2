@@ -1,0 +1,4 @@
+. ../../../testutils.sh
+
+check AutoLazyOn.idr
+check AutoLazyOff.idr

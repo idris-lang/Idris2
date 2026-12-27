@@ -1,0 +1,8 @@
+1/1: Building Main (Main.idr)
+Error: While processing left hand side of foo. Non linear pattern x.
+
+Main:2:7--2:8
+ 1 | foo : (1 x, y : a) -> x === y -> a
+ 2 | foo x x Refl = x
+           ^
+

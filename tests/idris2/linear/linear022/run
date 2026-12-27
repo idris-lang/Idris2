@@ -1,0 +1,4 @@
+. ../../../testutils.sh
+
+check Issue2910.idr
+check Issue2910Minimal.idr

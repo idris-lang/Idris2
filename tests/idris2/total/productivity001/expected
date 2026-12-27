@@ -1,0 +1,11 @@
+1/1: Building Issue3938 (Issue3938.idr)
+Error: repeat is not total, possibly not terminating due to recursive path Main.repeat
+
+Issue3938:9:1--9:25
+ 5 | %tcinline
+ 6 | inf : a -> Inf a
+ 7 | inf x = x
+ 8 |
+ 9 | repeat : a -> LazyList a
+     ^^^^^^^^^^^^^^^^^^^^^^^^
+
