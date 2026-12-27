@@ -373,10 +373,10 @@ getToBind {vars} fc elabmode impmode env excepts
     normImps defs ns ((n, bty) :: ts)
         = do tmnf <- normaliseHoles defs env (bindingTerm bty)
              logTerm "elab.implicits" 10 ("Normalising implicit " ++ show n) tmnf
-             case getFnArgs tmnf of
+             case tmnf of
                 -- n reduces to another hole, n', so treat it as that as long
                 -- as it isn't already done
-                (Meta _ n' i margs, args) =>
+                Meta _ n' i margs =>
                     do hole <- isCurrentHole i
                        if hole && not (n' `elem` ns)
                           then do rest <- normImps defs (n' :: ns) ts
