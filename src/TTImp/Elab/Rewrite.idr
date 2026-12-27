@@ -57,6 +57,17 @@ rewriteErr (InRHS _ _ err) = rewriteErr err
 rewriteErr (WhenUnifying _ _ _ _ _ err) = rewriteErr err
 rewriteErr _ = False
 
+retryableRewriteError : Error -> Bool
+retryableRewriteError (CantConvert {}) = True
+retryableRewriteError (CantSolveEq {}) = True
+retryableRewriteError (CantSolveGoal {}) = True
+retryableRewriteError (InType _ _ err) = retryableRewriteError err
+retryableRewriteError (InCon _ err) = retryableRewriteError err
+retryableRewriteError (InLHS _ _ err) = retryableRewriteError err
+retryableRewriteError (InRHS _ _ err) = retryableRewriteError err
+retryableRewriteError (WhenUnifying _ _ _ _ _ err) = retryableRewriteError err
+retryableRewriteError _ = False
+
 record Lemma vars where
   constructor MkLemma
   ||| The name of the rewriting lemma
@@ -65,15 +76,17 @@ record Lemma vars where
   pred : Term vars
   ||| The type ((v : ?) -> Type) of the predicate
   predTy : Term vars
+  ||| Whether full replacement was used to build the predicate.
+  usedFullReplace : Bool
 
 elabRewrite : {vars : _} ->
               {auto c : Ref Ctxt Defs} ->
               {auto u : Ref UST UState} ->
-              FC -> Env Term vars ->
+              Bool -> FC -> Env Term vars ->
               (expected : Term vars) ->
               (rulety : Term vars) ->
               Core (Lemma vars)
-elabRewrite loc env expected rulety
+elabRewrite full loc env expected rulety
     = do defs <- get Ctxt
          parg <- genVarName "rwarg"
          tynf <- expand !(nf env rulety)
@@ -86,7 +99,12 @@ elabRewrite loc env expected rulety
 
          logNF "elab.rewrite" 5 "Rewriting" env lt
          logNF "elab.rewrite" 5 "Rewriting in" env expnf
-         rwexp_sc <- replace env lt (Ref loc Bound parg) expnf
+         (rwexp_sc, usedFullReplace) <-
+           the (Core (Term vars, Bool)) $
+             if full
+                then do tm <- replace env lt (Ref loc Bound parg) expnf
+                        pure (tm, True)
+                else replaceRewrite env lt (Ref loc Bound parg) expnf
          logTerm "elab.rewrite" 5 "Rewritten to" rwexp_sc
 
          empty <- clearDefs defs
@@ -100,7 +118,7 @@ elabRewrite loc env expected rulety
          -- then the rewrite did nothing, which is an error
          when !(convert env rwexp_sc expected) $
              throw (RewriteNoChange loc env rulety expected)
-         pure (MkLemma lemn pred predty)
+         pure (MkLemma lemn pred predty usedFullReplace)
 
 export
 checkRewrite : {vars : _} ->
@@ -127,31 +145,68 @@ checkRewrite {vars} rigc elabinfo nest env ifc rule tm (Just expected)
            rulet <- quote env grulet
            expTy <- quote env expected
            when delayed $ log "elab.rewrite" 5 "Retrying rewrite"
-           lemma <- elabRewrite vfc env expTy rulet
+           lemma <- elabRewrite False vfc env expTy rulet
 
            rname <- genVarName "_"
            pname <- genVarName "_"
 
-           let pbind = Let vfc erased lemma.pred lemma.predTy
-           let rbind = Let vfc erased (weaken rulev) (weaken rulet)
+           let checkWithLemma : Lemma vars -> Core (Term vars, Glued vars)
+               checkWithLemma lemma = do
+                 let pbind = Let vfc erased lemma.pred lemma.predTy
+                 let rbind = Let vfc erased (weaken rulev) (weaken rulet)
+                 let env' = env :< pbind :< rbind
 
-           let env' =  env :< pbind :< rbind
+                 -- Nothing we do in this last part will affect the EState,
+                 -- we're only doing the application this way to make sure the
+                 -- implicits for the rewriting lemma are in the right place. But,
+                 -- we still need the right type for the EState, so weaken it once
+                 -- for each of the let bindings above.
+                 (rwtm, grwty) <-
+                    inScope vfc (env :< pbind) $ \e' =>
+                      inScope {e=e'} vfc env' $ \e'' =>
+                        let offset = mkSizeOf [<pname, rname] in
+                        check {e = e''} rigc elabinfo (weakenNs offset nest) env'
+                          (apply (IVar vfc lemma.name)
+                            [ IVar vfc pname
+                            , IVar vfc rname
+                            , tm ])
+                          (Just !(nf env' (weakenNs offset expTy)))
+                 rwty <- quote env' grwty
+                 let binding = Bind vfc pname pbind . Bind vfc rname rbind
+                 pure (binding rwtm, !(nf env (binding rwty)))
 
-           -- Nothing we do in this last part will affect the EState,
-           -- we're only doing the application this way to make sure the
-           -- implicits for the rewriting lemma are in the right place. But,
-           -- we still need the right type for the EState, so weaken it once
-           -- for each of the let bindings above.
-           (rwtm, grwty) <-
-              inScope vfc (env :< pbind) $ \e' =>
-                inScope {e=e'} vfc env' $ \e'' =>
-                  let offset = mkSizeOf [<pname, rname] in
-                  check {e = e''} rigc elabinfo (weakenNs offset nest) env'
-                    (apply (IVar vfc lemma.name)
-                      [ IVar vfc pname
-                      , IVar vfc rname
-                      , tm ])
-                    (Just !(nf env' (weakenNs offset expTy)))
-           rwty <- quote env' grwty
-           let binding = Bind vfc pname pbind . Bind vfc rname rbind
-           pure (binding rwtm, !(nf env (binding rwty)))
+           est <- get EST
+           md <- get MD
+           if lemma.usedFullReplace
+              then checkWithLemma lemma
+              else handleUnify
+                     (do res <- checkWithLemma lemma
+                         solveConstraintsAfter constart inTerm LastChance
+                         -- TODO: UnsolvedHoles
+                         --
+                         -- A plain unsolved hole may also be a symptom of an
+                         -- incomplete optimistic predicate, surfacing later as
+                         -- UnsolvedHoles.
+                         --
+                         -- If such a case is found, keep a full-replace
+                         -- fallback + Ctxt/UST/EST/MD state, and
+                         -- retry from delayed-hole validation.
+                         --
+                         -- Sad known catch:
+                         -- Adding UnsolvedHoles to retryableRewriteError
+                         -- is not enough: it arrives after handleUnify has
+                         -- committed.
+
+                         -- Little known catch:
+                         -- Avoid now=True here, since ordinary holes may
+                         -- legitimately be delayed.
+                         checkUserHolesAfter constart False
+                         pure res) $ \err =>
+                     do put EST est
+                        put MD md
+                        if retryableRewriteError err
+                           then do log "elab.rewrite" 5
+                                     "Optimistic syntactic rewrite failed; using full replacement"
+                                   fullLemma <- elabRewrite True vfc env expTy rulet
+                                   checkWithLemma fullLemma
+                           else throw err

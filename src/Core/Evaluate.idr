@@ -414,6 +414,18 @@ parameters {auto c : Ref Ctxt Defs}
            pure tm'
 
   export
+  replaceRewrite
+      : {vars: _} -> Env Term vars ->
+        (orig : Value f vars) -> (new : Term vars) -> (tm : Value f' vars) ->
+        Core (Term vars, Bool)
+  replaceRewrite env orig new tm
+      = do (syn, updated) <- replace' False 0 env orig new tm
+           if updated
+              then pure (syn, False)
+              else do tm' <- replace env orig new tm
+                      pure (tm', True)
+
+  export
   replaceSyn
       : {vars: _} -> Env Term vars ->
         (orig : Value f vars) -> (new : Term vars) -> (tm : Value f' vars) ->
