@@ -2,14 +2,17 @@ module TTImp.TTImp
 
 import Core.Context.Log
 import Core.Env
-import Core.Normalise
-import Core.Value
 
+import Data.String
 import public Data.List1
 import Data.SortedSet
 import Data.String
 
-import Libraries.Data.List.SizeOf
+import Core.Evaluate.Value
+import Core.Evaluate.Normalise
+import Core.Evaluate.Expand
+
+import Libraries.Data.SnocList.SizeOf
 import Libraries.Data.WithDefault
 
 %default covering
@@ -26,12 +29,17 @@ record NestedNames (vars : Scope) where
                        List (Var vars), -- names used from the environment
                        FC -> NameType -> Term vars))
 
+namespace NestedNames
+  public export
+  empty : NestedNames vars
+  empty = MkNested []
+
 export
 Weaken NestedNames where
-  weakenNs {ns = wkns} s (MkNested ns) = MkNested (map wknName ns)
+  weakenNs {inner = wkns} s (MkNested ns) = MkNested (map wknName ns)
     where
       wknName : (Name, (Maybe Name, List (Var vars), FC -> NameType -> Term vars)) ->
-                (Name, (Maybe Name, List (Var (wkns ++ vars)), FC -> NameType -> Term (wkns ++ vars)))
+                (Name, (Maybe Name, List (Var (Scope.addInner vars wkns)), FC -> NameType -> Term (Scope.addInner vars wkns)))
       wknName (n, (mn, vars, rep))
           = (n, (mn, map (weakenNs s) vars, \fc, nt => weakenNs s (rep fc nt)))
 
@@ -712,8 +720,7 @@ implicitsAs n defs ns tm
                     "Could not find variable " ++ show n
                   pure $ IVar loc nm
             Just ty =>
-               do ty' <- nf defs Env.empty ty
-                  implicits <- findImps is es ns ty'
+               do implicits <- findImps is es ns !(expand !(nf Env.empty ty))
                   logC "declare.def.lhs.implicits" 30 $ do
                     pure $ "\n  In the type of " ++ show !(getFullName (Resolved n)) ++ ": " ++ show !(toFullNames ty) ++
                            "\n  Using locals: " ++ show ns ++
@@ -741,20 +748,20 @@ implicitsAs n defs ns tm
         -- in the lhs: this is used to determine when to stop searching for further
         -- implicits to add.
         findImps : List (Maybe Name) -> List (Maybe Name) ->
-                   List Name -> ClosedNF ->
+                   List Name -> NF [<] ->
                    Core (List (Name, PiInfo RawImp))
         -- #834 When we are in a local definition, we have an explicit telescope
         -- corresponding to the variables bound in the parent function.
         -- Parameter blocks also introduce additional telescope of implicit, auto,
         -- and explicit variables. So we first peel off all of the quantifiers
         -- corresponding to these variables.
-        findImps ns es (_ :: locals) (NBind fc x (Pi {}) sc)
-          = do body <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+        findImps ns es (_ :: locals) (VBind fc x (Pi {}) sc)
+          = do body <- expand !(sc (pure (VErased fc Placeholder)))
                findImps ns es locals body
                -- ^ TODO? check that name of the pi matches name of local?
         -- don't add implicits coming after explicits that aren't given
-        findImps ns es [] (NBind fc x (Pi _ _ Explicit _) sc)
-            = do body <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+        findImps ns es [] (VBind fc x (Pi _ _ Explicit _) sc)
+            = do body <- expand !(sc (pure (VErased fc Placeholder)))
                  case es of
                    -- Explicits were skipped, therefore all explicits are given anyway
                    Just (UN Underscore) :: _ => findImps ns es [] body
@@ -763,14 +770,14 @@ implicitsAs n defs ns tm
                           Nothing => pure [] -- explicit wasn't given
                           Just es' => findImps ns es' [] body
         -- if the implicit was given, skip it
-        findImps ns es [] (NBind fc x (Pi _ _ AutoImplicit _) sc)
-            = do body <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+        findImps ns es [] (VBind fc x (Pi _ _ AutoImplicit _) sc)
+            = do body <- expand !(sc (pure (VErased fc Placeholder)))
                  case updateNs x ns of
                    Nothing => -- didn't find explicit call
                       pure $ (x, AutoImplicit) :: !(findImps ns es [] body)
                    Just ns' => findImps ns' es [] body
-        findImps ns es [] (NBind fc x (Pi _ _ p _) sc)
-            = do body <- sc defs (toClosure defaultOpts Env.empty (Erased fc Placeholder))
+        findImps ns es [] (VBind fc x (Pi _ _ p _) sc)
+            = do body <- expand !(sc (pure (VErased fc Placeholder)))
                  if Just x `elem` ns
                    then findImps ns es [] body
                    else pure $ (x, forgetDef p) :: !(findImps ns es [] body)

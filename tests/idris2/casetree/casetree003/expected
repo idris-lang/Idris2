@@ -1,7 +1,6 @@
 1/1: Building ForcedPats (ForcedPats.idr)
 Main> Main.idL
-Arguments [{arg:1}, {arg:2}, {arg:3}]
-Compile time tree: case {arg:3} of
+Compile time tree: \{arg:1}, {arg:2}, {arg:3} => case {arg:3}[0] : View {arg:2} of
   Nil {e:1} {e:2} => []
   (::) {e:3} {e:4} {e:5} => {e:4} :: idL {e:5} (view {e:5})
 Erasable args: [0]

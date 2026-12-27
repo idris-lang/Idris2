@@ -1,7 +1,6 @@
 module Compiler.RefC.RefC
 
 import Compiler.RefC.CC
-
 import Compiler.Common
 import Compiler.CompileExpr
 import Compiler.ANF
@@ -11,16 +10,17 @@ import Core.Directory
 
 import Idris.Syntax
 
-import Libraries.Data.DList
 import Data.SortedSet
 import Data.SortedMap
 import Data.String
 import Data.Vect
+import Data.String
 
 import System
 import System.File
 
 import Protocol.Hex
+import Libraries.Data.DList
 import Libraries.Utils.Path
 
 %default covering

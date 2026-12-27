@@ -1,18 +1,114 @@
 module Core.Termination.CallGraph
 
-import Core.Case.CaseTree
 import Core.Context.Log
 import Core.Env
-import Core.Normalise
 import Core.Options
-import Core.Value
-
-import Libraries.Data.List.SizeOf
-import Libraries.Data.SparseMatrix
+import Core.Evaluate.Value
+import Core.Evaluate.Normalise
+import Core.Evaluate
+import Core.Name.CompatibleVars
 
 import Data.String
+import Data.List
+import Data.SnocList.Quantifiers
+import Data.Vect
+
+import Libraries.Data.NameMap
+import Libraries.Data.NameMap.Traversable
+import Libraries.Data.SnocList.SizeOf
+import Libraries.Data.SparseMatrix
+import Data.SortedMap
 
 %default covering
+
+-- Drop any non-inf top level laziness annotations
+-- Remove all force and delay annotations which are nothing to do with
+-- coinduction meaning that all Delays left guard coinductive calls.
+dropLazy : Value f vars -> Core (Glued vars)
+dropLazy val@(VDelayed _ r t)
+    = case r of
+           LInf => pure (asGlued val)
+           _ => pure t
+dropLazy val@(VDelay _ r t v)
+    = case r of
+           LInf => pure (asGlued val)
+           _ => pure v
+dropLazy val@(VForce fc r v sp)
+    = case r of
+           LInf => pure (asGlued val)
+           _ => applyAll fc v (cast (map (\ e => (multiplicity e, value e)) sp))
+dropLazy val = pure (asGlued val)
+
+Substitutions : Type
+Substitutions = NameMap (SnocList (Glued [<]))
+
+scEq : Substitutions -> Value f [<] -> Value f' [<] -> Core Bool
+
+scEqSpine : Substitutions -> Spine [<] -> Spine [<] -> Core Bool
+scEqSpine _ [<] [<] = pure True
+scEqSpine substs (sp :< x) (sp' :< y)
+    = if isErased x.multiplicity
+         then scEqSpine substs sp sp'
+         else do x' <- value x
+                 y' <- value y
+                 if !(scEq substs x' y')
+                    then scEqSpine substs sp sp'
+                    else pure False
+scEqSpine _ _ _ = pure False
+
+-- Approximate equality between values. We don't go under binders - we're
+-- only checking for size change equality so expect to just see type and
+-- data constructors
+-- TODO: size change for pattern matching on types
+scEq' : Substitutions -> Value f [<] -> Value f' [<] -> Core Bool
+scEq' substs (VApp _ _ n sp _) (VApp _ _ n' sp' _)
+    = if n == n'
+         then scEqSpine substs sp sp'
+         else pure False
+-- Should never see this since we always call with vars = [<], but it is
+-- technically possible
+scEq' substs (VLocal _ idx _ sp) (VLocal _ idx' _ sp')
+    = if idx == idx'
+         then scEqSpine substs sp sp'
+         else pure False
+scEq' substs (VDCon _ n t a sp) (VDCon _ n' t' a' sp')
+    = if n == n' && t == t'
+         then scEqSpine substs sp sp'
+         else pure False
+scEq' substs (VTCon _ n a sp) (VTCon _ n' a' sp')
+    = if n == n'
+         then scEqSpine substs sp sp'
+         else pure False
+scEq' substs (VMeta _ _ i _ args _) (VMeta _ _ i' _ args' _)
+   -- = i == i' && assert_total (all (uncurry (scEq substs)) (zip args args'))
+   = pure $ i == i' && assert_total !(allM (uncurry (scEq substs)) !paired_values)
+   where
+     paired_values : Core (SnocList (Value Glue [<], Value Glue [<]))
+     paired_values = traverse (\(a, a') => pure (!a, !a')) (zip (map value args) (map value args'))
+scEq' substs (VAs _ _ a p) p' = pure $ !(scEq substs p p') || !(scEq substs p a)
+scEq' substs p (VAs _ _ a p') = pure $ !(scEq substs p a) || !(scEq substs p p')
+scEq' substs (VDelayed _ _ t) (VDelayed _ _ t') = scEq substs t t'
+scEq' substs (VDelay _ _ t x) (VDelay _ _ t' x')
+     = if !(scEq substs t t') then scEq substs x x'
+          else pure False
+scEq' substs (VForce _ _ t [<]) (VForce _ _ t' [<]) = scEq substs t t'
+scEq' substs (VPrimVal _ c) (VPrimVal _ c') = pure $ c == c'
+-- traverse dotted LHS terms
+scEq' substs t (VErased _ (Dotted t')) = scEq substs t t' -- t' is no longer a pattern
+scEq' _ (VErased _ _) (VErased _ _) = pure True
+scEq' _ (VUnmatched _ _) (VUnmatched _ _) = pure True
+scEq' _ (VType _ _) (VType _ _) = pure True
+scEq' _ _ _ = pure False -- other cases not checkable
+
+scEq substs x y = scEqAppBound substs !(dropLazy x) !(dropLazy y)
+  where
+    scEqAppBound : Substitutions -> Glued [<] -> Glued [<] -> Core Bool
+    scEqAppBound substs s t@(VApp _ Bound nm _ _)
+        = if !(scEq' substs s t) then pure True
+             else
+              let Just ts = lookup nm substs | _ => pure False
+              in anyM (scEq substs s) $ toList ts
+    scEqAppBound substs s t = scEq' substs s t
 
 data Guardedness = Toplevel | Unguarded | Guarded | InDelay
 
@@ -22,397 +118,459 @@ Show Guardedness where
   show Guarded = "Guarded"
   show InDelay = "InDelay"
 
-sizeEq : {auto 0 cv : CompatibleVars rhsVars lhsVars} ->
-         Term rhsVars -> -- RHS
-         Term lhsVars -> -- LHS: may contain dot-patterns, try both sides of as patterns
-         Bool
-sizeEq (Local _ _ idx _) (Local _ _ idx' _) = idx == idx'
-sizeEq (Ref _ _ n) (Ref _ _ n') = n == n'
-sizeEq (Meta _ _ i args) (Meta _ _ i' args')
-    = i == i' && assert_total (all (uncurry sizeEq) (zip args args'))
-sizeEq (Bind _ _ b sc) (Bind _ _ b' sc') = eqBinderBy sizeEq b b' && sizeEq sc sc'
-sizeEq (App _ f a) (App _ f' a') = sizeEq f f' && sizeEq a a'
-sizeEq (As _ _ a p) p' = sizeEq p p'
-sizeEq p (As _ _ a p') = sizeEq p a || sizeEq p p'
-sizeEq (TDelayed _ _ t) (TDelayed _ _ t') = sizeEq t t'
-sizeEq (TDelay _ _ t x) (TDelay _ _ t' x') = sizeEq t t' && sizeEq x x'
-sizeEq (TForce _ _ t) (TForce _ _ t') = sizeEq t t'
-sizeEq (PrimVal _ c) (PrimVal _ c') = c == c'
--- traverse dotted LHS terms
-sizeEq t (Erased _ (Dotted t')) = eqTerm t t' -- t' is no longer a pattern
-sizeEq (TType {}) (TType {}) = True
-sizeEq _ _ = False
+knownOr : Core SizeChange -> Core SizeChange -> Core SizeChange
+knownOr x y = case !x of Unknown => y; _ => x
 
--- Remove all force and delay annotations which are nothing to do with
--- coinduction meaning that all Delays left guard coinductive calls.
-delazy : Defs -> Term vars -> Term vars
-delazy defs (TDelayed fc r tm)
-    = let tm' = delazy defs tm in
-          case r of
-               LInf => TDelayed fc r tm'
-               _ => tm'
-delazy defs (TDelay fc r ty tm)
-    = let ty' = delazy defs ty
-          tm' = delazy defs tm in
-          case r of
-               LInf => TDelay fc r ty' tm'
-               _ => tm'
-delazy defs (TForce fc r t)
-    = case r of
-           LInf => TForce fc r (delazy defs t)
-           _ => delazy defs t
-delazy defs (Meta fc n i args) = Meta fc n i (map (delazy defs) args)
-delazy defs (Bind fc x b sc)
-    = Bind fc x (map (delazy defs) b) (delazy defs sc)
-delazy defs (App fc f a) = App fc (delazy defs f) (delazy defs a)
-delazy defs (As fc s a p) = As fc s (delazy defs a) (delazy defs p)
-delazy defs tm = tm
+plusLazy : Core SizeChange -> Core SizeChange -> Core SizeChange
+plusLazy x y = case !x of Smaller => pure Smaller; x => pure $ x |+| !y
+
+-- Return whether first argument is structurally smaller than the second.
+sizeCompare : {auto c : Ref Ctxt Defs} ->
+              {auto defs : Defs} ->
+              Substitutions ->
+              Nat -> -- backtracking fuel
+              Glued [<] -> -- RHS: term we're checking
+              Glued [<] -> -- LHS: argument it might be smaller than
+              Core SizeChange
+
+sizeCompare' : {auto c : Ref Ctxt Defs} ->
+                    {auto defs : Defs} ->
+                    Substitutions -> Nat -> Glued [<] -> Glued [<] -> Core SizeChange
+
+sizeCompare substs fuel s t@(VApp _ Bound nm _ _)
+    = do direct <- sizeCompare' substs fuel s t
+         case direct of
+           Unknown => case lookup nm substs of
+             Nothing => pure Unknown
+             Just ts => plusLazyList substs fuel s (toList ts)
+           change => pure change
+      where
+        plusLazyList : Substitutions -> Nat -> Glued [<] -> List (Glued [<]) -> Core SizeChange
+        plusLazyList substs fuel s [] = pure Unknown
+        plusLazyList substs fuel s (t :: ts)
+            = plusLazy (sizeCompare substs fuel s t) (plusLazyList substs fuel s ts)
+sizeCompare substs fuel s t = sizeCompare' substs fuel s t
+
+sizeCompareCon : {auto c : Ref Ctxt Defs} -> {auto defs : Defs} -> Substitutions -> Nat -> Glued [<] -> Glued [<] -> Core Bool
+sizeCompareTyCon : {auto c : Ref Ctxt Defs} -> {auto defs : Defs} -> Substitutions -> Nat -> Glued [<] -> Glued [<] -> Core Bool
+sizeCompareConArgs : {auto c : Ref Ctxt Defs} -> {auto defs : Defs} -> Substitutions -> Nat -> Glued [<] -> List (Glued [<]) -> Core Bool
+sizeCompareApp : {auto c : Ref Ctxt Defs} -> {auto defs : Defs} -> Substitutions -> Nat -> Glued [<] -> Glued [<] -> Core SizeChange
+
+sizeCompare' substs fuel s (VErased _ (Dotted t)) = sizeCompare substs fuel s t
+sizeCompare' substs fuel _ (VErased _ _) = pure Unknown -- incomparable!
+-- for an as pattern, it's smaller if it's smaller than either part
+sizeCompare' substs fuel s (VAs _ _ p t)
+    = knownOr (sizeCompare substs fuel s p) (sizeCompare substs fuel s t)
+sizeCompare' substs fuel (VAs _ _ p s) t
+    = knownOr (sizeCompare substs fuel p t) (sizeCompare substs fuel s t)
+-- if they're both metas, let scEq check if they're the same
+sizeCompare' substs fuel s@(VMeta _ _ _ _ _ _) t@(VMeta _ _ _ _ _ _) = pure (if !(scEq substs s t) then Same else Unknown)
+-- otherwise try to expand RHS meta
+sizeCompare' substitutions fuel s@(VMeta _ n i args _ _) t = do
+  Just gdef <- lookupCtxtExact (Resolved i) (gamma defs) | _ => pure Unknown
+  let (Function _ tm _ _) = definition gdef | _ => pure Unknown
+  tm <- substMeta (embed tm) !(traverse snd args) zero [<]
+  sizeCompare substitutions fuel tm t
+  where
+    substMeta : {0 drop : _} ->
+                Term (Scope.addInner Scope.empty drop) -> List (Glued Scope.empty) ->
+                SizeOf drop -> Subst Glued drop Scope.empty ->
+                Core (Glued Scope.empty)
+    substMeta (Bind bfc n (Lam _ c e ty) sc) (a :: as) drop env
+        = substMeta sc as (suc drop) (env :< a)
+    substMeta (Bind bfc n (Let _ c val ty) sc) as drop env
+        = substMeta (subst val sc) as drop env
+    substMeta rhs [] drop env = (nf [<] (substs drop !(to_env env) rhs))
+      where
+        to_env : {0 drop : _} -> Subst Glued drop Scope.empty -> Core (SubstEnv drop Scope.empty)
+        to_env [<] = pure [<]
+        to_env (as :< a) = pure $ !(to_env as) :< !(quote [<] a)
+    substMeta rhs _ _ _ = throw (InternalError ("Badly formed metavar solution \{show n}"))
+
+sizeCompare' substs fuel s t
+   = if !(sizeCompareTyCon substs fuel s t) then pure Same
+     else if !(sizeCompareCon substs fuel s t)
+        then pure Smaller
+        else knownOr (sizeCompareApp substs fuel s t) (pure $ if !(scEq substs s t) then Same else Unknown)
+
+sizeCompareProdConArgs : {auto c : Ref Ctxt Defs} -> {auto defs : Defs} -> Substitutions -> Nat -> List (Glued [<]) -> List (Glued [<]) -> Core SizeChange
+sizeCompareProdConArgs _ _ [] [] = pure Same
+sizeCompareProdConArgs substs fuel (x :: xs) (y :: ys) =
+  case !(sizeCompare substs fuel x y) of
+    Unknown => pure Unknown
+    t => (t |*|) <$> sizeCompareProdConArgs substs fuel xs ys
+sizeCompareProdConArgs _ _ _ _ = pure Unknown
+
+sizeCompareTyCon substs fuel s t =
+  case t of
+    VTCon _ cn _ args => case s of
+      VTCon _ cn' _ args' => if cn == cn'
+          then (Unknown /=) <$> sizeCompareProdConArgs substs fuel (toList !(traverseSnocList value args')) (toList !(traverseSnocList value args))
+          else pure False
+      _ => pure False
+    _ => pure False
+
+sizeCompareCon substs fuel s t
+    = case t of
+           VDCon _ cn _ _ sp =>
+            do
+              sp_value <- toList <$> traverseSnocList value sp
+              -- if s is smaller or equal to an arg, then it is smaller than t
+              if !(sizeCompareConArgs substs (minus fuel 1) s sp_value) then pure True
+               else case (fuel, s) of
+                      (S k, VDCon _ cn' _ _ sp') => do
+                              -- if s is a matching DataCon, applied to same number of args,
+                              -- no Unknown args, and at least one Smaller
+                              if cn == cn' && length sp == length sp'
+                                then (Smaller ==) <$> sizeCompareProdConArgs substs k (toList !(traverseSnocList value sp')) sp_value
+                                else pure False
+                      _ => pure $ False
+           _ => pure False
+
+sizeCompareConArgs _ _ s [] = pure False
+sizeCompareConArgs substs fuel s (t :: ts)
+    = case !(sizeCompare substs fuel s t) of
+        Unknown => sizeCompareConArgs substs fuel s ts
+        _ => pure True
+
+sizeCompareApp substs fuel l@(VApp _ _ n sp _) r@(VApp _ _ n' sp' _)
+ = if n == n'
+     then if length sp == length sp'
+             then do sp_value <- toList <$> traverseSnocList value sp
+                     sp_value' <- toList <$> traverseSnocList value sp'
+                     sizeCompareProdConArgs substs fuel sp_value sp_value'
+             else do -- TODO: how to compare detected recursion?
+                     -- It is a case like: {arg:0} vs {arg:0} {arg:1}
+                     pure Same
+     else do pure Unknown
+sizeCompareApp _ _ _ t = pure Unknown
+
+sizeCompareAsserted : {auto c : Ref Ctxt Defs} -> {auto defs : Defs} -> Substitutions -> Nat -> Maybe (Glued [<]) -> Glued [<] -> Core SizeChange
+sizeCompareAsserted substs fuel (Just s) t
+    = pure $ case !(sizeCompare substs fuel s t) of
+        Unknown => Unknown
+        _ => Smaller
+sizeCompareAsserted _ _ Nothing _ = pure Unknown
+
+addSubstitution : Name -> Glued [<] -> Substitutions -> Substitutions
+addSubstitution nm val = merge $ singleton nm [<val]
+
+expandForced : List (Glued [<], Glued [<])
+               -> Substitutions -> Substitutions
+expandForced [] substs = substs
+-- Only useful if the equality evaluated to a bound name that we know about
+expandForced ((VApp _ Bound n _ _, tm) :: fs) substs
+    = expandForced fs (addSubstitution n tm substs)
+expandForced (_ :: fs) substs = expandForced fs substs
+
+data SCVar : Type where
+
+mkvar : Int -> Value f [<]
+mkvar i = vRef EmptyFC Bound (MN "scv" i)
+
+nextVar : {auto c : Ref SCVar Int} -> Core (Value f [<])
+nextVar
+    = do v <- get SCVar
+         put SCVar (v + 1)
+         pure (mkvar v)
+
+ForcedEqs : Type
+ForcedEqs = List (Glued [<], Glued [<])
+
+findVar : Int -> List (Glued vars, Glued vars) -> Maybe (Glued vars)
+findVar i [] = Nothing
+findVar i ((VApp _ Bound (MN _ i') _ _, tm) :: eqs)
+    = if i == i' then Just tm else findVar i eqs
+findVar i (_ :: eqs) = findVar i eqs
+
+canonicalise : List (Glued vars, Glued vars) -> Glued vars -> Core (Glued vars)
+canonicalise eqs tm@(VApp _ Bound (MN _ i) _ _)
+    = case findVar i eqs of
+           Nothing => pure tm
+           Just val => canonicalise eqs val
+canonicalise eqs (VDCon fc cn t a sp)
+    = pure $ VDCon fc cn t a !(canonSp sp)
+  where
+    canonSp : Spine vars -> Core (Spine vars)
+    canonSp [<] = pure [<]
+    canonSp (rest :< MkSpineEntry fc c arg)
+        = do rest' <- canonSp rest
+             pure (rest' :< MkSpineEntry fc c (canonicalise eqs !arg))
+-- for matching on types, convert to the form the case tree builder uses
+canonicalise eqs (VPrimVal fc (PrT c))
+    = pure $ (VTCon fc (UN (Basic $ show c)) 0 [<])
+canonicalise eqs (VType fc _)
+    = pure $ (VTCon fc (UN (Basic "Type")) 0 [<])
+canonicalise eqs val = pure val
 
 mutual
-  findSC : {vars : _} ->
-           {auto c : Ref Ctxt Defs} ->
-           Defs -> Env Term vars -> Guardedness ->
-           List (Term vars) -> -- LHS args
-           Term vars -> -- RHS
+  findSC : {auto c : Ref Ctxt Defs} ->
+           {auto v : Ref SCVar Int} ->
+           Guardedness ->
+           ForcedEqs ->
+           List (Nat, Glued [<]) -> -- LHS args and their position
+           Substitutions ->
+           Glued [<] -> -- definition. No expanding to NF, we want to check
+                        -- the program as written (plus tcinlines)
            Core (List SCCall)
-  findSC {vars} defs env g pats (Bind fc n b sc)
-       = [| findSCbinder b ++ findSC defs (b :: env) g (map weaken pats) sc |]
-    where
-      findSCPiInfo : PiInfo (Term vars) -> Core (List SCCall)
-      findSCPiInfo (DefImplicit def) = findSC defs env g pats def
-      findSCPiInfo _ = pure []
-
-      findSCbinder : Binder (Term vars) -> Core (List SCCall)
-      findSCbinder (Let _ _ val ty) = [| findSC defs env g pats val ++ findSC defs env g pats ty |]
-      findSCbinder (Pi _ _ p ty) = [| findSCPiInfo p ++ findSC defs env g pats ty |]
-      findSCbinder (Lam _ _ p ty) = [| findSCPiInfo p ++ findSC defs env g pats ty |]
-      findSCbinder b = pure [] -- other binders shouldn't appear in the RHS of a definition
   -- If we're Guarded and find a Delay, continue with the argument as InDelay
-  findSC defs env Guarded pats (TDelay _ _ _ tm)
-      = findSC defs env InDelay pats tm
-  findSC defs env g pats (TDelay _ _ _ tm)
-      = findSC defs env g pats tm
-  findSC defs env g pats (TForce _ _ tm)
-      = findSC defs env Unguarded pats tm
-  findSC defs env g pats tm
-      = do let (fn, args) = getFnArgs tm
-           False <- isAssertTotal fn
-               | True => pure []
-           -- if it's a 'case' or 'if' just go straight into the arguments
-           Nothing <- handleCase fn args
-               | Just res => pure res
-           fn' <- conIfGuarded fn -- pretend it's a data constructor if
-                                  -- it has the AllGuarded flag
-           case (g, fn', args) of
-    -- If we're InDelay and find a constructor (or a function call which is
-    -- guaranteed to return a constructor; AllGuarded set), continue as InDelay
-             (InDelay, Ref fc (DataCon {}) cn, args) =>
-                 do scs <- traverse (findSC defs env InDelay pats) args
-                    pure (concat scs)
-             -- If we're InDelay otherwise, just check the arguments, the
-             -- function call is okay
-             (InDelay, _, args) =>
-                 do scs <- traverse (findSC defs env Unguarded pats) args
-                    pure (concat scs)
-             (Guarded, Ref fc (DataCon {}) cn, args) =>
-                    findSCcall defs env Guarded pats fc cn args
-             (Toplevel, Ref fc (DataCon {}) cn, args) =>
-                    findSCcall defs env Guarded pats fc cn args
-             (_, Ref fc Func fn, args) =>
-                 do logC "totality" 50 $
-                       pure $ "Looking up type of " ++ show !(toFullNames fn)
-                    findSCcall defs env Unguarded pats fc fn args
-             (_, f, args) =>
-                 do scs <- traverse (findSC defs env Unguarded pats) args
-                    pure (concat scs)
-      where
-        handleCase : Term vars -> List (Term vars) -> Core (Maybe (List SCCall))
-        handleCase (Ref fc nt n) args
-            = do n' <- toFullNames n
-                 if caseFn n'
-                    then Just <$> findSCcall defs env g pats fc n args
-                    else pure Nothing
-        handleCase _ _ = pure Nothing
-
-        isAssertTotal : Term vars -> Core Bool
-        isAssertTotal (Ref fc Func fn)
-            = pure $ !(toFullNames fn) == NS builtinNS (UN $ Basic "assert_total")
-        isAssertTotal tm = pure False
-
-        conIfGuarded : Term vars -> Core (Term vars)
-        conIfGuarded (Ref fc Func n)
-            = do defs <- get Ctxt
-                 Just gdef <- lookupCtxtExact n (gamma defs)
-                      | Nothing => pure $ Ref fc Func n
-                 if AllGuarded `elem` flags gdef
-                    then pure $ Ref fc (DataCon 0 0) n
-                    else pure $ Ref fc Func n
-        conIfGuarded tm = pure tm
-
-  knownOr : Core SizeChange -> Core SizeChange -> Core SizeChange
-  knownOr x y = case !x of Unknown => y; _ => x
-
-  plusLazy : Core SizeChange -> Core SizeChange -> Core SizeChange
-  plusLazy x y = case !x of Smaller => pure Smaller; x => pure $ x |+| !y
-
-  -- Return whether first argument is structurally smaller than the second.
-  sizeCompare : {auto defs : Defs} ->
-                Nat -> -- backtracking fuel
-                Term vars -> -- RHS: term we're checking
-                Term vars -> -- LHS: argument it might be smaller than
-                Core SizeChange
-
-  sizeCompareCon : {auto defs : Defs} -> Nat -> Term vars -> Term vars -> Core Bool
-  sizeCompareTyCon : {auto defs : Defs} -> Nat -> Term vars -> Term vars -> Core Bool
-  sizeCompareConArgs : {auto defs : Defs} -> Nat -> Term vars -> List (Term vars) -> Core Bool
-  sizeCompareApp : {auto defs : Defs} -> Nat -> Term vars -> Term vars -> Core SizeChange
-
-  sizeCompare fuel s (Erased _ (Dotted t)) = sizeCompare fuel s t
-  sizeCompare fuel _ (Erased {}) = pure Unknown -- incomparable!
-  -- for an as pattern, it's smaller if it's smaller than either part
-  sizeCompare fuel s (As _ _ p t)
-      = knownOr (sizeCompare fuel s p) (sizeCompare fuel s t)
-  sizeCompare fuel (As _ _ p s) t
-      = knownOr (sizeCompare fuel p t) (sizeCompare fuel s t)
-  -- if they're both metas, let sizeEq check if they're the same
-  sizeCompare fuel s@(Meta {}) t@(Meta {}) = pure (if sizeEq s t then Same else Unknown)
-  -- otherwise try to expand RHS meta
-  sizeCompare fuel s@(Meta n _ i args) t = do
-    Just gdef <- lookupCtxtExact (Resolved i) (gamma defs) | _ => pure Unknown
-    let (PMDef _ [] (STerm _ tm) _ _) = definition gdef | _ => pure Unknown
-    tm <- substMeta (embed tm) args zero Subst.empty
-    sizeCompare fuel tm t
+  findSC Guarded eqs args substs (VDelay _ LInf _ tm)
+      = findSC InDelay eqs args substs tm
+  findSC g eqs args substs (VBind _ _ (Let _ erased (VAs _ UseRight (VApp _ Bound n [<] _) as) _) sc)
+      = do let substs' = addSubstitution n as substs
+           -- No mix the following: $ !(findSC g eqs args substs as) ++ !(findSC g eqs args substs' !(sc nextVar))
+           -- because `as` came from erased, so, no actual structural decrease
+           findSC g eqs args substs' !(sc nextVar)
+  findSC g eqs args substs (VBind fc n b sc)
+      = do v <- nextVar
+           pure $ !(findSCbinder b) ++ !(findSC g eqs args substs !(sc (pure v)))
     where
-      substMeta : {0 drop, vs : _} ->
-                  Term (drop ++ vs) -> List (Term vs) ->
-                  SizeOf drop -> SubstEnv drop vs ->
-                  Core (Term vs)
-      substMeta (Bind bfc n (Lam _ c e ty) sc) (a :: as) drop env
-          = substMeta sc as (suc drop) (a :: env)
-      substMeta (Bind bfc n (Let _ c val ty) sc) as drop env
-          = substMeta (subst val sc) as drop env
-      substMeta rhs [] drop env = pure (substs drop env rhs)
-      substMeta rhs _ _ _ = throw (InternalError ("Badly formed metavar solution \{show n}"))
+        findSCPiInfo : PiInfo (Glued [<]) -> Core (List SCCall)
+        findSCPiInfo (DefImplicit def) = findSC g eqs args substs def
+        findSCPiInfo _ = pure []
 
-  sizeCompare fuel s t
-     = if !(sizeCompareTyCon fuel s t) then pure Same
-       else if !(sizeCompareCon fuel s t)
-          then pure Smaller
-          else sizeCompareApp fuel s t
+        findSCbinder : Binder (Glued [<]) -> Core (List SCCall)
+        findSCbinder (Let _ _ val ty)
+            = [| findSC g eqs args substs val ++ findSC g eqs args substs ty |]
+        findSCbinder (Pi _ _ p ty)
+            = [| findSCPiInfo p ++ findSC g eqs args substs ty |]
+        findSCbinder (Lam _ _ p ty)
+            = [| findSCPiInfo p ++ findSC g eqs args substs ty |]
+        findSCbinder _ = pure [] -- other binders shouldn't appear in the RHS of a definition
+  findSC g eqs args substs (VDelay _ _ _ tm)
+      = findSC g eqs args substs tm
+  findSC g eqs args substs (VForce _ _ v sp)
+      = do vCalls <- findSC Unguarded eqs args substs v
+           spCalls <- findSCspine Unguarded eqs args substs sp
+           pure (vCalls ++ spCalls)
+  findSC g eqs args substs tm@(VCase fc ct c (VApp _ Bound n [<] _) scTy alts)
+      = do altCalls <- traverse (findSCalt g eqs args substs (Just n)) alts
+           pure (concat altCalls)
+  findSC g eqs args substs tm@(VCase _ ct c (VApp fc Func fn sp _) scTy alts)
+      = do scCalls <- findSCAppFunc g eqs args substs fc fn sp
 
-  sizeCompareProdConArgs : {auto defs : Defs} -> Nat -> List (Term vars) -> List (Term vars) -> Core SizeChange
-  sizeCompareProdConArgs _ [] [] = pure Same
-  sizeCompareProdConArgs fuel (x :: xs) (y :: ys) =
-    case !(sizeCompare fuel x y) of
-      Unknown => pure Unknown
-      t => (t |*|) <$> sizeCompareProdConArgs fuel xs ys
-  sizeCompareProdConArgs _ _ _ = pure Unknown
+           altCalls <- traverse (findSCalt g eqs args substs Nothing) alts
+           pure (scCalls ++ concat altCalls)
 
-  sizeCompareTyCon fuel s t =
-    let (f, args) = getFnArgs t in
-    let (g, args') = getFnArgs s in
-    case f of
-      Ref _ (TyCon {}) cn => case g of
-        Ref _ (TyCon {}) cn' => if cn == cn'
-            then (Unknown /=) <$> sizeCompareProdConArgs fuel args' args
-            else pure False
-        _ => pure False
-      _ => pure False
+  findSC g eqs args substs tm@(VCase fc ct c sc scTy alts)
+      = do altCalls <- traverse (findSCalt g eqs args substs Nothing) alts
+           scCalls <- findSC Unguarded eqs args substs (asGlued sc)
+           pure (scCalls ++ concat altCalls)
+  findSC g eqs args substs tm = findSCapp g eqs args substs tm
 
-  sizeCompareCon fuel s t
-      = let (f, args) = getFnArgs t in
-        case f of
-             Ref _ (DataCon t a) cn =>
-                -- if s is smaller or equal to an arg, then it is smaller than t
-                if !(sizeCompareConArgs (minus fuel 1) s args) then pure True
-                else let (g, args') = getFnArgs s in
-                    case (fuel, g) of
-                        (S k, Ref _ (DataCon t' a') cn') => do
-                                -- if s is a matching DataCon, applied to same number of args,
-                                -- no Unknown args, and at least one Smaller
-                                if cn == cn' && length args == length args'
-                                  then (Smaller ==) <$> sizeCompareProdConArgs k args' args
-                                  else pure False
-                        _ => pure $ False
-             _ => pure False
+  findSCAppFunc : {auto c : Ref Ctxt Defs} ->
+                  {auto v : Ref SCVar Int} ->
+                  Guardedness ->
+                  ForcedEqs ->
+                  List (Nat, Glued [<]) -> -- LHS args and their position
+                  Substitutions ->
+                  FC -> Name -> Spine [<] ->
+                  Core (List SCCall)
+  findSCAppFunc g eqs args substs fc fn sp = do
+      let False = isAssertTotal !(getFullName fn)
+        | _ => pure []
 
-  sizeCompareConArgs _ s [] = pure False
-  sizeCompareConArgs fuel s (t :: ts)
-      = case !(sizeCompare fuel s t) of
-          Unknown => sizeCompareConArgs fuel s ts
-          _ => pure True
-
-  sizeCompareApp fuel f t =
-    let (f,args) = getFnArgs f
-        (t,args') = getFnArgs t
-    in if sizeEq f t then checkArgs args args' else pure Unknown
+      allg <- allGuarded fn
+      -- If it has the all guarded flag, pretend it's a data constructor
+      -- Otherwise just carry on as normal
+      if allg
+        then findSCapp g eqs args substs (VDCon fc fn 0 0 sp)
+        else case g of
+                -- constructor guarded and delayed, so just check the
+                -- arguments
+                InDelay => findSCspine Unguarded eqs args substs sp
+                _ => findSCcall Unguarded eqs args substs fc fn sp
     where
-      checkArgs : List (Term vars) -> List (Term vars) -> Core SizeChange
-      checkArgs Nil Nil = pure Same
-      checkArgs (s :: ss) Nil = pure Same
-      checkArgs (s :: ss) (t :: ts) = if sizeEq s t then checkArgs ss ts else pure Unknown
-      checkArgs _ (t :: ts) = pure Unknown
+      isAssertTotal : Name -> Bool
+      isAssertTotal = (== NS builtinNS (UN $ Basic "assert_total"))
 
-  sizeCompareAsserted : {auto defs : Defs} -> Nat -> Maybe (Term vars) -> Term vars -> Core SizeChange
-  sizeCompareAsserted fuel (Just s) t
-      = pure $ case !(sizeCompare fuel s t) of
-          Unknown => Unknown
-          _ => Smaller
-  sizeCompareAsserted _ Nothing _ = pure Unknown
+      allGuarded : Name -> Core Bool
+      allGuarded n
+          = do defs <- get Ctxt
+               Just gdef <- lookupCtxtExact n (gamma defs)
+                    | Nothing => pure False
+               pure (AllGuarded `elem` flags gdef)
+
+  findSCapp : {auto c : Ref Ctxt Defs} ->
+              {auto v : Ref SCVar Int} ->
+              Guardedness ->
+              ForcedEqs ->
+              List (Nat, Glued [<]) -> -- LHS args and their position
+              Substitutions ->
+              Glued [<] -> -- dealing with cases where this is an application
+                           -- of some sort
+              Core (List SCCall)
+  findSCapp g eqs pats substs (VLocal fc _ _ sp)
+      = do args <- traverseSnocList value sp
+           scs <- traverseSnocList (findSC Unguarded eqs pats substs) args
+           pure (concat scs)
+  findSCapp g eqs pats substs (VPrimOp _ _ sp)
+      = do scs <- traverse (findSC Unguarded eqs pats substs) (toList sp)
+           pure (concat scs)
+  findSCapp g eqs pats substs (VApp fc Bound _ sp _)
+      = do args <- traverseSnocList value sp
+           scs <- traverseSnocList (findSC Unguarded eqs pats substs) args
+           pure (concat scs)
+  findSCapp g eqs pats substs (VApp fc Func fn sp _) = findSCAppFunc g eqs pats substs fc fn sp
+  -- If we're InDelay and find a constructor (or a function call which is
+  -- guaranteed to return a constructor; AllGuarded set), continue as InDelay
+  findSCapp InDelay eqs pats substs (VDCon fc n t a sp)
+      = findSCspine InDelay eqs pats substs sp
+  findSCapp Guarded eqs pats substs (VDCon fc n t a sp)
+      = findSCcall Guarded eqs pats substs fc n sp
+  findSCapp Toplevel eqs pats substs (VDCon fc n t a sp)
+      = findSCcall Guarded eqs pats substs fc n sp
+  findSCapp g eqs pats substs tm = pure [] -- not an application (TODO: VTCon)
+
+
+  findSCscope : {auto c : Ref Ctxt Defs} ->
+                {auto v : Ref SCVar Int} ->
+                Guardedness ->
+                ForcedEqs ->
+                List (Nat, Glued [<]) -> -- LHS args and their position
+                Substitutions ->
+                Maybe Name -> -- variable we're splitting on (if it is a variable)
+                FC -> Glued [<] ->
+                (args : _) -> VCaseScope args [<] -> -- case alternative
+                Core (List SCCall)
+  findSCscope g eqs args substs var fc pat [<] sc
+     = do (eqsc, rhs) <- sc
+          let eqs' = eqsc ++ eqs
+          let substs' = maybe substs (\v => addSubstitution v pat substs) var
+          args'' <- traverse (\ (n, arg) => pure (n, !(canonicalise eqs' arg))) args
+          findSC g eqs' args'' substs' rhs
+  findSCscope g eqs args substs var fc pat (cargs :< (c, xn)) sc
+     = do varg <- nextVar
+          pat' <- the (Core (Glued [<])) $ case pat of
+                    VDCon vfc n t a sp =>
+                        pure (VDCon vfc n t a (sp :< MkSpineEntry fc c (pure varg)))
+                    _ => throw (InternalError "Not a data constructor in findSCscope")
+          findSCscope g eqs args substs var fc pat' cargs (sc (pure varg))
+
+  findSCalt : {auto c : Ref Ctxt Defs} ->
+              {auto v : Ref SCVar Int} ->
+              Guardedness ->
+              ForcedEqs ->
+              List (Nat, Glued [<]) -> -- LHS args and their position
+              Substitutions ->
+              Maybe Name -> -- variable we're splitting on (if it is a variable)
+              VCaseAlt [<] -> -- case alternative
+              Core (List SCCall)
+  findSCalt g eqs args substs var (VConCase fc n t cargs sc)
+      = findSCscope g eqs args substs var fc (VDCon fc n t (length cargs) [<]) _ sc
+  findSCalt g eqs args substs var (VDelayCase fc ty arg tm)
+      = do targ <- nextVar
+           varg <- nextVar
+           let pat = VDelay fc LUnknown targ varg
+           (eqs, rhs) <- tm (pure targ) (pure varg)
+           findSC g eqs args (expandForced eqs
+                       (maybe substs
+                               (\v => addSubstitution v pat substs) var))
+                    rhs
+  findSCalt g eqs args substs var (VConstCase fc c tm)
+      = findSC g eqs args (maybe substs
+                         (\v => addSubstitution v (VPrimVal fc c) substs) var)
+                 tm
+  findSCalt g eqs args substs _ (VDefaultCase fc tm) = findSC g eqs args substs tm
+
+
+  findSCspine : {auto c : Ref Ctxt Defs} ->
+           {auto v : Ref SCVar Int} ->
+           Guardedness ->
+           ForcedEqs ->
+           List (Nat, Glued [<]) -> -- LHS args and their position
+           Substitutions ->
+           Spine [<] ->
+           Core (List SCCall)
+  findSCspine g eqs pats substs [<] = pure []
+  findSCspine g eqs pats substs (sp :< e)
+      = do vCalls <- findSC g eqs pats substs !(value e)
+           spCalls <- findSCspine g eqs pats substs sp
+           pure (vCalls ++ spCalls)
+
 
   -- if the argument is an 'assert_smaller', return the thing it's smaller than
-  asserted : Name -> Term vars -> Maybe (Term vars)
-  asserted aSmaller tm
-       = case getFnArgs tm of
-              (Ref _ nt fn, [_, _, b, _])
-                   => if fn == aSmaller
-                         then Just b
-                         else Nothing
-              _ => Nothing
+  asserted : ForcedEqs -> Name -> Glued [<] -> Core (Maybe (Glued [<]))
+  asserted eqs aSmaller (VApp _ nt fn [<_, _, e, _] _)
+       = if fn == aSmaller
+            then Just <$> canonicalise eqs !(value e)
+            else pure Nothing
+  asserted _ _ _ = pure Nothing
 
-  -- Calculate the size change for the given argument.  i.e., return the
-  -- relative size of the given argument to each entry in 'pats'.
-  mkChange : Defs -> Name ->
-             (pats : List (Term vars)) ->
-             (arg : Term vars) ->
+  -- Calculate the size change for the given argument.
+  -- i.e., return the size relationship of the given argument with an entry
+  -- in 'pats'; the position in 'pats' and the size change.
+  -- Nothing if there is no relation with any of them.
+  mkChange : {auto c : Ref Ctxt Defs} ->
+             ForcedEqs ->
+             Name ->
+             Substitutions ->
+             (pats : List (Nat, Glued [<])) ->
+             (arg : Glued [<]) ->
              Core (List SizeChange)
-  mkChange defs aSmaller pats arg
-    = let fuel = defs.options.elabDirectives.totalLimit
-      in traverse (\p => plusLazy (sizeCompareAsserted fuel (asserted aSmaller arg) p) (sizeCompare fuel arg p)) pats
+  mkChange eqs aSmaller substs pats arg
+    = do defs <- get Ctxt
+         let fuel = defs.options.elabDirectives.totalLimit
+         res <- traverse (\(n, p) => pure (n, !(plusLazy (sizeCompareAsserted substs fuel !(asserted eqs aSmaller arg) p) (sizeCompare substs fuel arg p)))) pats
+         let squashed = fromListWith (|+|) res
+         pure $ toList squashed
 
-  -- Given a name of a case function, and a list of the arguments being
-  -- passed to it, update the pattern list so that it's referring to the LHS
-  -- of the case block function and return the corresponding RHS.
-
-  -- This way, we can build case blocks directly into the size change graph
-  -- rather than treating the definitions separately.
-  getCasePats : {auto c : Ref Ctxt Defs} ->
-                {vars : _} ->
-                Defs -> Name -> List (Term vars) ->
-                List (Term vars) ->
-                Core (Maybe (List (vs ** (Env Term vs,
-                                         List (Term vs), Term vs))))
-
-  getCasePats {vars} defs n pats args
-      = do Just (PMDef _ _ _ _ pdefs) <- lookupDefExact n (gamma defs)
-             | _ => pure Nothing
-           log "totality" 20 $
-             unwords ["Looking at the", show (length pdefs), "cases of", show  n]
-           let pdefs' = map matchArgs pdefs
-           logC "totality" 20 $ do
-              old <- for pdefs $ \ (_ ** (_, lhs, rhs)) => do
-                       lhs <- toFullNames lhs
-                       rhs <- toFullNames rhs
-                       pure $ "    " ++ show lhs ++ " => " ++ show rhs
-              new <- for pdefs' $ \ (_ ** (_, lhs, rhs)) => do
-                       lhs <- toFullNames lhs
-                       rhs <- toFullNames rhs
-                       pure $ "    " ++ show lhs ++ " => " ++ show rhs
-              pure $ unlines $ "Updated" :: old ++ "  to:" :: new
-           pure $ Just pdefs'
-
-    where
-      updateRHS : {vs, vs' : _} ->
-                  List (Term vs, Term vs') -> Term vs -> Term vs'
-      updateRHS {vs} {vs'} ms tm
-          = case lookupTm tm ms of
-                 Nothing => urhs tm
-                 Just t => t
+  findSCcall : {auto c : Ref Ctxt Defs} ->
+               {auto v : Ref SCVar Int} ->
+               Guardedness ->
+               ForcedEqs ->
+               List (Nat, Glued [<]) ->
+               Substitutions ->
+               FC -> Name -> Spine [<] ->
+               Core (List SCCall)
+  findSCcall g eqs pats substs fc fn_in sp
+          -- Under 'assert_total' we assume that all calls are fine, so leave
+          -- the size change list empty
+        = do args <- toList <$> traverseSnocList value sp
+             args <- traverse (canonicalise eqs) args
+             substs <- traverseNameMap (const $ traverseSnocList $ canonicalise eqs) substs
+             defs <- get Ctxt
+             fn <- getFullName fn_in
+             logC "totality.termination.sizechange" 10 $ do pure $ "Looking under " ++ show !(toFullNames fn)
+             aSmaller <- resolved (gamma defs) (NS builtinNS (UN $ Basic "assert_smaller"))
+             scs <- traverse (\(erased, x) =>
+                        if erased
+                           then filterM keepErasedCall =<< findSC g eqs pats substs x
+                           else findSC g eqs pats substs x) (zip (erasedArgs sp) args)
+             pure ([MkSCCall fn
+                   (fromListList
+                        !(traverse (mkChange eqs aSmaller substs pats) args))
+                   fc] ++ concat scs)
         where
-          urhs : Term vs -> Term vs'
-          urhs (Local fc _ _ _) = Erased fc Placeholder
-          urhs (Ref fc nt n) = Ref fc nt n
-          urhs (Meta fc m i margs) = Meta fc m i (map (updateRHS ms) margs)
-          urhs (App fc f a) = App fc (updateRHS ms f) (updateRHS ms a)
-          urhs (As fc s a p) = As fc s (updateRHS ms a) (updateRHS ms p)
-          urhs (TDelayed fc r ty) = TDelayed fc r (updateRHS ms ty)
-          urhs (TDelay fc r ty tm)
-              = TDelay fc r (updateRHS ms ty) (updateRHS ms tm)
-          urhs (TForce fc r tm) = TForce fc r (updateRHS ms tm)
-          urhs (Bind fc x b sc)
-              = Bind fc x (map (updateRHS ms) b)
-                  (updateRHS (map (\vt => (weaken (fst vt), weaken (snd vt))) ms) sc)
-          urhs (PrimVal fc c) = PrimVal fc c
-          urhs (Erased fc Impossible) = Erased fc Impossible
-          urhs (Erased fc Placeholder) = Erased fc Placeholder
-          urhs (Erased fc (Dotted t)) = Erased fc (Dotted (updateRHS ms t))
-          urhs (TType fc u) = TType fc u
+            erasedArgs : Spine vars -> List Bool
+            erasedArgs = toList . map (\e => isErased e.multiplicity)
 
-          lookupTm : Term vs -> List (Term vs, Term vs') -> Maybe (Term vs')
-          lookupTm tm [] = Nothing
-          lookupTm (As fc s p tm) tms -- Want to keep the pattern and the variable,
-                                      -- if there was an @ in the parent
-              = do tm' <- lookupTm tm tms
-                   Just $ As fc s tm' (urhs tm)
-          lookupTm tm ((As fc s p tm', v) :: tms)
-              = if tm == p
-                   then Just v
-                   else do tm' <- lookupTm tm ((tm', v) :: tms)
-                           Just $ As fc s (urhs p) tm'
-          lookupTm tm ((tm', v) :: tms)
-              = if tm == tm'
-                   then Just v
-                   else lookupTm tm tms
+            -- Calls to unrelated total functions in erased terms can otherwise
+            -- form size-change loops.
+            keepErasedCall : SCCall -> Core Bool
+            keepErasedCall sc
+                = do defs <- get Ctxt
+                     Just def <- lookupCtxtExact (fnCall sc) (gamma defs)
+                         | Nothing => pure False
+                     pure $ case isTerminating (totality def) of
+                                 Unchecked => True
+                                 _ => False
 
-      updatePat : {vs, vs' : _} ->
-                  List (Term vs, Term vs') -> Term vs -> Term vs'
-      updatePat ms tm = updateRHS ms tm
-
-      matchArgs : (vs ** (Env Term vs, Term vs, Term vs)) ->
-                  (vs ** (Env Term vs, List (Term vs), Term vs))
-      matchArgs (_ ** (env', lhs, rhs))
-         = let patMatch = reverse (zip args (getArgs lhs)) in
-               (_ ** (env', map (updatePat patMatch) pats, rhs))
-
-  findSCcall : {vars : _} ->
-               {auto c : Ref Ctxt Defs} ->
-               Defs -> Env Term vars -> Guardedness ->
-               List (Term vars) ->
-               FC -> Name -> List (Term vars) ->
-               Core (List SCCall)
-  findSCcall defs env g pats fc fn_in args
-        -- Under 'assert_total' we assume that all calls are fine, so leave
-        -- the size change list empty
-      = do fn <- getFullName fn_in
-           logC "totality.termination.sizechange" 10 $ do pure $ "Looking under " ++ show !(toFullNames fn)
-           aSmaller <- resolved (gamma defs) (NS builtinNS (UN $ Basic "assert_smaller"))
-           if caseFn fn
-              then do scs1 <- traverse (findSC defs env g pats) args
-                      mps  <- getCasePats defs fn pats args
-                      scs2 <- traverse (findInCase defs g) $ fromMaybe [] mps
-                      pure (concat (scs1 ++ scs2))
-              else do scs <- traverse (findSC defs env g pats) args
-                      pure $ [MkSCCall fn
-                               (fromListList
-                                    !(traverse (mkChange defs aSmaller pats) args))
-                               fc]
-                               ++ concat scs
-
-  findInCase : {auto c : Ref Ctxt Defs} ->
-               Defs -> Guardedness ->
-               (vs ** (Env Term vs, List (Term vs), Term vs)) ->
-               Core (List SCCall)
-  findInCase defs g (_ ** (env, pats, tm))
-     = do logC "totality" 10 $
-                   do ps <- toFullNames pats
-                      pure ("Looking in case args " ++ show ps)
-          logTermNF "totality" 10 "        =" env tm
-          rhs <- normaliseOpts tcOnly defs env tm
-          findSC defs env g pats (delazy defs rhs)
-
-findCalls : {auto c : Ref Ctxt Defs} ->
-            Defs -> (vars ** (Env Term vars, Term vars, Term vars)) ->
-            Core (List SCCall)
-findCalls defs (_ ** (env, lhs, rhs_in))
-   = do let pargs = getArgs (delazy defs lhs)
-        rhs <- normaliseOpts tcOnly defs env rhs_in
-        findSC defs env Toplevel pargs (delazy defs rhs)
+findSCTop : {auto c : Ref Ctxt Defs} ->
+            {auto v : Ref SCVar Int} ->
+            Nat -> List (Nat, Glued [<]) -> Glued [<] -> Core (List SCCall)
+findSCTop i args (VBind _ _ (Lam _ _ _ _) sc)
+    = do arg <- nextVar
+         findSCTop (i + 1) ((i, arg) :: args) !(sc $ pure arg)
+findSCTop i args def = findSC Toplevel [] (reverse args) empty def
 
 getSC : {auto c : Ref Ctxt Defs} ->
         Defs -> Def -> Core (List SCCall)
-getSC defs (PMDef _ args _ _ pats)
-   = do sc <- traverse (findCalls defs) pats
-        pure $ nub (concat sc)
+getSC defs (Function _ tm _ _)
+   = do ntm <- nfTotality [<] tm
+        v <- newRef SCVar 0
+        sc <- findSCTop 0 [] ntm
+        pure $ nub sc
 getSC defs _ = pure []
 
 export

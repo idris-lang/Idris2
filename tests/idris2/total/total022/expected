@@ -1,20 +1,20 @@
 1/1: Building Dot (Dot.idr)
 Main> Main.f
-Arguments [{arg:1}, {arg:2}, {arg:3}, {arg:4}]
-Compile time tree: case {arg:1} of
-  Nil {e:1} => case {arg:4} of
+Compile time tree: \{arg:1}, {arg:2}, {arg:3}, {arg:4} => case {arg:1}[3] : List Int of
+  Nil {e:1} => case {arg:4}[1] : Maybe ({arg:1} = {arg:2} :: {arg:3}) of
     Nothing {e:2} => ()
-    _ => case {arg:4} of
-      Just {e:3} {e:4} => case {e:4} of
+    _ => case {arg:4}[1] : Maybe ({arg:1} = {arg:2} :: {arg:3}) of
+      Just {e:3} {e:4} => case {e:4}[0] : _ = {pat2::1} :: {pat2::0} of
         Refl {e:5} {e:6} => f {arg:3} {arg:2} {arg:3} Nothing
-  (::) {e:7} {e:8} {e:9} => case {arg:4} of
+  (::) {e:7} {e:8} {e:9} => case {arg:4}[3] : Maybe ({arg:1} = {arg:2} :: {arg:3}) of
     Nothing {e:10} => f {e:9} {arg:2} {arg:3} Nothing
-    _ => case {arg:4} of
-      Just {e:3} {e:4} => case {e:4} of
+    _ => case {arg:4}[3] : Maybe ({arg:1} = {arg:2} :: {arg:3}) of
+      Just {e:3} {e:4} => case {e:4}[0] : _ = {pat2::1} :: {pat2::0} of
         Refl {e:5} {e:6} => f {arg:3} {arg:2} {arg:3} Nothing
-  _ => case {arg:4} of
-    Just {e:3} {e:4} => case {e:4} of
+  _ => case {arg:4}[0] : Maybe ({arg:1} = {arg:2} :: {arg:3}) of
+    Just {e:3} {e:4} => case {e:4}[0] : _ = {pat2::1} :: {pat2::0} of
       Refl {e:5} {e:6} => f {arg:3} {arg:2} {arg:3} Nothing
+Inferrable args: [0, 1, 2]
 Compiled: \ {arg:1}, {arg:2}, {arg:3}, {arg:4} => case {arg:1} of
   { _builtin.NIL {tag = 0} [nil] => case {arg:4} of  { _builtin.NOTHING {tag = 0} [nothing] => ___; _ => case {arg:4} of  { _builtin.JUST {tag = 1} [just] {e:4} => Main.f {arg:3} {arg:2} {arg:3} (_builtin.NOTHING {tag = 0} [nothing])}}
   ; _builtin.CONS {tag = 1} [cons] {e:8} {e:9} => case {arg:4} of  { _builtin.NOTHING {tag = 0} [nothing] => Main.f {e:9} {arg:2} {arg:3} (_builtin.NOTHING {tag = 0} [nothing]); _ => case {arg:4} of  { _builtin.JUST {tag = 1} [just] {e:4} => Main.f {arg:3} {arg:2} {arg:3} (_builtin.NOTHING {tag = 0} [nothing])}}
@@ -30,25 +30,16 @@ Size change:
     l
   r +
   Main.f:
-    l 0 1 2
-  r +------
-  0 | <
-  1 |   =
-  2 |     =
-  Builtin.(===):
-    l 0
-  r +--
-  1 | <
-  Main.f:
     l 0 1 2 3
   r +--------
   0 | <   = <
   1 | < =   <
   2 | <   = <
-  Builtin.(===):
+  Main.f:
     l 0 1 2 3
   r +--------
-  0 |       <
-  1 | <   = <
-  2 | =     <
+  0 | <
+  1 |   =
+  2 |     =
+  3 |       =
 Main> Bye for now!

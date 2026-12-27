@@ -1,0 +1,66 @@
+1/1: Building AssertSmallerLazy (AssertSmallerLazy.idr)
+1/1: Building FalseEmpty (FalseEmpty.idr)
+Error: falseEmpty is not total, possibly not terminating due to recursive path FalseEmpty.falseEmpty
+
+FalseEmpty:8:1--8:25
+ 4 |
+ 5 | step2 : (0 contra : Empty) -> Empty
+ 6 | step2 _ impossible
+ 7 |
+ 8 | total falseEmpty : Empty
+     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+1/1: Building ErasedIH (ErasedIH.idr)
+Error: bad is not total, possibly not terminating due to recursive path ErasedIH.bad
+
+ErasedIH:11:1--11:23
+ 07 |
+ 08 | step : (n : Nat) -> (0 ih : P n) -> P n
+ 09 | step n _ = MkP n
+ 10 |
+ 11 | bad : (n : Nat) -> P n
+      ^^^^^^^^^^^^^^^^^^^^^^
+
+1/1: Building NonErasedControl (NonErasedControl.idr)
+Error: bad is not total, possibly not terminating due to recursive path NonErasedControl.bad
+
+NonErasedControl:11:1--11:23
+ 07 |
+ 08 | step : (n : Nat) -> P n -> P n
+ 09 | step n _ = MkP n
+ 10 |
+ 11 | bad : (n : Nat) -> P n
+      ^^^^^^^^^^^^^^^^^^^^^^
+
+1/1: Building NestedFalseEmpty (NestedFalseEmpty.idr)
+Error: falseEmpty is not total, possibly not terminating due to recursive path NestedFalseEmpty.falseEmpty
+
+NestedFalseEmpty:11:1--11:25
+ 07 |
+ 08 | wrap : (0 contra : Empty) -> Empty
+ 09 | wrap _ impossible
+ 10 |
+ 11 | total falseEmpty : Empty
+      ^^^^^^^^^^^^^^^^^^^^^^^^
+
+1/1: Building MutualErased (MutualErased.idr)
+Error: f is not total, possibly not terminating due to call to MutualErased.g
+
+MutualErased:9:3--9:18
+ 5 | step2 : (0 contra : Empty) -> Empty
+ 6 | step2 _ impossible
+ 7 |
+ 8 | mutual
+ 9 |   total f : Empty
+       ^^^^^^^^^^^^^^^
+
+Error: g is not total, possibly not terminating due to recursive path MutualErased.f -> MutualErased.g
+
+MutualErased:12:3--12:18
+ 08 | mutual
+ 09 |   total f : Empty
+ 10 |   f = step2 g
+ 11 |
+ 12 |   total g : Empty
+        ^^^^^^^^^^^^^^^
+

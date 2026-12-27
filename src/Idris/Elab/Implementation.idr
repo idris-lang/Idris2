@@ -3,6 +3,9 @@ module Idris.Elab.Implementation
 import Core.Env
 import Core.Metadata
 import Core.Unify
+import Core.Evaluate.Value
+import Core.Evaluate.Convert
+import Core.Evaluate
 
 import Idris.REPL.Opts
 import Idris.Syntax
@@ -16,8 +19,8 @@ import TTImp.TTImp.Functor
 import TTImp.Unelab
 import TTImp.Utils
 
-import Control.Monad.State
 import Data.String
+import Control.Monad.State
 import Libraries.Data.ANameMap
 import Libraries.Data.NameMap
 
@@ -102,12 +105,12 @@ getMethImps : {vars : _} ->
               Core (List (Name, RigCount, Maybe RawImp, RawImp))
 getMethImps env (Bind fc x (Pi fc' c Implicit ty) sc)
     = do rty <- map (map rawName) $ unelabNoSugar env ty
-         ts <- getMethImps (Pi fc' c Implicit ty :: env) sc
+         ts <- getMethImps (Env.bind env $ Pi fc' c Implicit ty) sc
          pure ((x, c, Nothing, rty) :: ts)
 getMethImps env (Bind fc x (Pi fc' c (DefImplicit def) ty) sc)
     = do rty <- map (map rawName) $ unelabNoSugar env ty
          rdef <- map (map rawName) $ unelabNoSugar env def
-         ts <- getMethImps (Pi fc' c (DefImplicit def) ty :: env) sc
+         ts <- getMethImps (Env.bind env $ Pi fc' c (DefImplicit def) ty) sc
          pure ((x, c, Just rdef, rty) :: ts)
 getMethImps env tm = pure []
 
@@ -202,7 +205,7 @@ elabImplementation {vars} ifc vis opts_in pass env nest is cons iname ps named i
                                       (IBindHere vfc (PI erased) impTy)
                                       (Just (gType vfc u))
                    let fullty = abstractFullEnvType vfc env ty
-                   ok <- convert defs Env.empty fullty (type gdef)
+                   ok <- convert Env.empty fullty (type gdef)
                    unless ok $ do logTermNF "elab.implementation" 1 "Previous" Env.empty (type gdef)
                                   logTermNF "elab.implementation" 1 "Now" Env.empty fullty
                                   throw (CantConvert (getFC impTy) (gamma defs) Env.empty fullty (type gdef))
@@ -253,7 +256,7 @@ elabImplementation {vars} ifc vis opts_in pass env nest is cons iname ps named i
                -- RHS is the constructor applied to a search for the necessary
                -- parent constraints, then the method implementations
                defs <- get Ctxt
-               let fldTys = getFieldArgs !(normaliseHoles defs Env.empty conty)
+               let fldTys = getFieldArgs !(normaliseHoles Env.empty conty)
                log "elab.implementation" 5 $ "Field types " ++ show fldTys
                let irhs = apply (autoImpsApply (IVar vfc con) $ map (const (ISearch vfc 500)) (parents cdata))
                                 (map (mkMethField methImps fldTys) fns)
@@ -277,6 +280,7 @@ elabImplementation {vars} ifc vis opts_in pass env nest is cons iname ps named i
                unsetFlag vfc impName BlockedHint
 
                setFlag vfc impName TCInline
+               setFlag vfc impName BlockReduce
                -- it's the methods we're interested in, not the implementation
                setFlag vfc impName (SetTotal PartialOK)
 
@@ -308,7 +312,7 @@ elabImplementation {vars} ifc vis opts_in pass env nest is cons iname ps named i
                Core (Name, (Maybe Name, List (Var vars), FC -> NameType -> Term vars))
     applyEnv n
         = do n' <- resolveName n
-             pure (Resolved n', (Nothing, reverse (allVars env),
+             pure (Resolved n', (Nothing, VarSet.asList $ allVars env,
                       \fn, nt => applyToFull vfc
                                      (Ref vfc nt (Resolved n')) env))
 

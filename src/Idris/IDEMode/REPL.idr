@@ -20,7 +20,6 @@ import Idris.IDEMode.SyntaxHighlight
 import Idris.IDEMode.Pretty
 
 import Protocol.Hex
-import Libraries.Utils.Path
 
 import Data.String
 import System
@@ -32,6 +31,8 @@ import Network.Socket.Data
 import Network.Socket.Raw
 
 import TTImp.Interactive.Completion
+
+import Libraries.Utils.Path
 
 %default covering
 
@@ -292,7 +293,6 @@ Cast REPLEval String where
   cast EvalTC = "typecheck"
   cast NormaliseAll = "normalise"
   cast Execute = "execute"
-  cast Scheme = "scheme"
 
 Cast REPLOpt REPLOption where
   cast (ShowImplicits impl)  = MkOption "show-implicits" BOOL impl

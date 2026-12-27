@@ -1,0 +1,5 @@
+. ../../../testutils.sh
+
+check Main.idr
+check Mixed.idr
+check HiddenConstant.idr
