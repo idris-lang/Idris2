@@ -1,0 +1,3 @@
+. ../../../testutils.sh
+
+printf '10 92 39 34 127 955 128578 65\n' | idris2_no_clean Main.idr --exec main
