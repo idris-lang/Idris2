@@ -64,17 +64,6 @@ jsStringDoc = Text . jsString
 esName : String -> String
 esName x = "_" ++ x
 
--- convert a string to a Javascript identifier
--- by escaping non-alphanumeric characters (except underscores).
-jsIdent : String -> String
-jsIdent s = concatMap okchar (unpack s)
-  where
-    okchar : Char -> String
-    okchar '_' = "_"
-    okchar c = if isAlphaNum c
-                  then cast c
-                  else "x" ++ asHex (cast c)
-
 jsReservedNames : List String
 jsReservedNames =
   [ "await", "break", "case", "catch", "class", "const", "continue", "debugger"
@@ -85,36 +74,16 @@ jsReservedNames =
   , "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield"
   ]
 
-keywordSafe : String -> String
-keywordSafe s = if s `elem` jsReservedNames
-  then s ++ "$"
-  else s
-
---------------------------------------------------------------------------------
---          JS Name
---------------------------------------------------------------------------------
-
-jsUserName : UserName -> String
-jsUserName (Basic n) = keywordSafe $ jsIdent n
-jsUserName (Field n) = "rf__" ++ jsIdent n
-jsUserName Underscore = keywordSafe $ jsIdent "_"
-
-jsMangleName : Name -> String
-jsMangleName (NS ns n) = jsIdent (showNSWithSep "_" ns) ++ "_" ++ jsMangleName n
-jsMangleName (UN n) = jsUserName n
-jsMangleName (MN n i) = jsIdent n ++ "_" ++ show i
-jsMangleName (PV n d) = "pat__" ++ jsMangleName n
-jsMangleName (DN _ n) = jsMangleName n
-jsMangleName (Nested (i, x) n) = "n__" ++ show i ++ "_" ++ show x ++ "_" ++ jsMangleName n
-jsMangleName (CaseBlock x y) = "case__" ++ jsIdent x ++ "_" ++ show y
-jsMangleName (WithBlock x y) = "with__" ++ jsIdent x ++ "_" ++ show y
-jsMangleName (Resolved i) = "fn__" ++ show i
+-- name of the toplevel tail call loop from the
+-- preamble.
+tailRec : Name
+tailRec = UN $ Basic "__tailRec"
 
 parameters (noMangle : NoMangleMap)
   jsName : Name -> String
   jsName n = case isNoMangle noMangle n of
     Just name => name
-    Nothing => jsMangleName n
+    Nothing => if n == tailRec then "__tailRec" else backendIdent n
 
   jsNameDoc : Name -> Doc
   jsNameDoc = Text . jsName
@@ -763,11 +732,6 @@ foreign :  {auto c : Ref ESs ESSt}
         -> Core (List String)
 foreign (n, _, MkNmForeign path _ _) = pure . pretty <$> foreignDecl n path
 foreign _                            = pure []
-
--- name of the toplevel tail call loop from the
--- preamble.
-tailRec : Name
-tailRec = UN $ Basic "__tailRec"
 
 validJSName : String -> Bool
 validJSName name =

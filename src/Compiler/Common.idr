@@ -22,11 +22,44 @@ import Libraries.Data.WithDefault
 import Libraries.Utils.Scheme
 
 import Idris.Syntax
+import Protocol.Hex
 
 import System.File
 import System.Info
 
 %default covering
+
+-- Keep '_' for component boundaries. Escape the escape character too,
+-- so e.g. '+' and the literal text "Z2bZ" have different encodings.
+identPart : String -> String
+identPart s = fastConcat (map encode (unpack s))
+  where
+    encode : Char -> String
+    encode c = if isAlphaNum c && c /= 'Z'
+                  then strCons c ""
+                  else "Z" ++ asHex (cast c) ++ "Z"
+
+||| An internal identifier for backends restricted to ASCII letters, digits
+||| and underscores. Each constructor starts with its own letter, keeping
+||| keywords distinct. Count namespace components before encoding them
+||| separately so that even nested NS constructors can be distinguished.
+export
+backendIdent : Name -> String
+backendIdent (NS ns n) =
+  let parts = reverse (unsafeUnfoldNamespace ns) in
+    "N" ++ show (length parts) ++ "_" ++
+    fastConcat (map ((++ "_") . identPart) parts) ++ backendIdent n
+backendIdent (UN (Basic n)) = "U" ++ identPart n
+backendIdent (UN (Field n)) = "F" ++ identPart n
+backendIdent (UN Underscore) = "A"
+backendIdent (MN n i) = "M" ++ identPart n ++ "_" ++ identPart (show i)
+backendIdent (PV n i) = "P" ++ identPart (show i) ++ "_" ++ backendIdent n
+backendIdent (DN _ n) = "D" ++ backendIdent n
+backendIdent (Nested (i, j) n) =
+  "L" ++ identPart (show i) ++ "_" ++ identPart (show j) ++ "_" ++ backendIdent n
+backendIdent (CaseBlock n i) = "C" ++ identPart n ++ "_" ++ identPart (show i)
+backendIdent (WithBlock n i) = "W" ++ identPart n ++ "_" ++ identPart (show i)
+backendIdent (Resolved i) = "R" ++ identPart (show i)
 
 ||| Tag to indicate if the compiler needs to stop execution immediately
 public export
