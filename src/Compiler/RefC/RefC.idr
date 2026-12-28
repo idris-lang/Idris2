@@ -78,6 +78,8 @@ cUserName (Basic n) = cCleanString n
 cUserName (Field n) = "rec__" ++ cCleanString n
 cUserName Underscore = cCleanString "_"
 
+-- External primitives and FFI stubs use the existing spelling. Use
+-- backendIdent for the compiler's own definitions and references.
 export
 cName : Name -> String
 cName (NS ns n) = cCleanString (showNSWithSep "_" ns) ++ "_" ++ cName n
@@ -89,6 +91,13 @@ cName (Nested i n) = "n__" ++ cCleanString (show i) ++ "_" ++ cName n
 cName (CaseBlock x y) = "case__" ++ cCleanString (show x) ++ "_" ++ cCleanString (show y)
 cName (WithBlock x y) = "with__" ++ cCleanString (show x) ++ "_" ++ cCleanString (show y)
 cName (Resolved i) = "fn__" ++ cCleanString (show i)
+
+-- prim.h supplies the symbols for primitive types and the function arrow.
+constructorIdent : Name -> String
+constructorIdent n =
+  if isJust (isConstantType n) || n == UN (Basic "->")
+     then cName n
+     else backendIdent n
 
 escapeChar : Char -> String
 escapeChar c = if isAlphaNum c || isNL c
@@ -346,7 +355,7 @@ makeClosure : {auto a : Ref ArgCounter Nat}
 makeClosure fc n args missing = do
     let closure = "closure_\{!(getNextCounter)}"
     let nargs = length args
-    emit fc "Idris2_Value *\{closure} = (Idris2_Value *)idris2_mkClosure((Idris2_Value *(*)())\{cName n}, \{show $ nargs + missing}, \{show nargs});"
+    emit fc "Idris2_Value *\{closure} = (Idris2_Value *)idris2_mkClosure((Idris2_Value *(*)())\{backendIdent n}, \{show $ nargs + missing}, \{show nargs});"
     fillArgs !(get EnvTracker) "((Idris2_Closure*)\{closure})->args" args 0
     pure closure
 
@@ -490,7 +499,7 @@ mutual
                 else do
                     env <- get EnvTracker
                     let args' = avarsToC env.owned args
-                    pure "idris2_trampoline(\{cName n}(\{concat $ intersperse ", " args'}))"
+                    pure "idris2_trampoline(\{backendIdent n}(\{concat $ intersperse ", " args'}))"
 
     cStatementsFromANF (AUnderApp fc n missing args) _ = makeClosure fc n args missing
     cStatementsFromANF (AApp fc _ closure arg) tailPosition = do
@@ -534,7 +543,7 @@ mutual
                     Nothing => do
                         let constr = "constructor_\{!(getNextCounter)}"
                         emit fc $ "Idris2_Constructor* " ++ constr ++ createNewConstructor
-                        when (Nothing == tag) $ emit fc "\{constr}->name = idris2_constr_\{cName n};"
+                        when (Nothing == tag) $ emit fc "\{constr}->name = idris2_constr_\{constructorIdent n};"
                         pure constr
                 fillArgs env "\{constr}->args" args 0
                 pure "(Idris2_Value*)\{constr}"
@@ -576,7 +585,7 @@ mutual
                 then emit emptyFC "\{els}if (NULL != \{sc'} /* \{show name} \{show coninfo} */) {"
                 else do
                     case tag of
-                        Nothing   => emit emptyFC "\{els}if (! strcmp(((Idris2_Constructor *)\{sc'})->name, idris2_constr_\{cName name})) {"
+                        Nothing   => emit emptyFC "\{els}if (! strcmp(((Idris2_Constructor *)\{sc'})->name, idris2_constr_\{constructorIdent name})) {"
                         Just tag' => emit emptyFC "\{els}if (((Idris2_Constructor *)\{sc'})->tag == \{show tag'} /* \{show name} */) {"
 
             let conArgs = ALocal <$> args
@@ -727,9 +736,9 @@ emitFDef : {auto oft : Ref OutfileText Output}
         -> (funcName:Name)
         -> (arglist:List (String, String, CFType))
         -> Core ()
-emitFDef funcName [] = emit EmptyFC $ "Idris2_Value *" ++ cName funcName ++ "(void)"
+emitFDef funcName [] = emit EmptyFC $ "Idris2_Value *" ++ backendIdent funcName ++ "(void)"
 emitFDef funcName ((varType, varName, varCFType) :: xs) = do
-    emit EmptyFC $ "Idris2_Value *" ++ cName funcName
+    emit EmptyFC $ "Idris2_Value *" ++ backendIdent funcName
     emit EmptyFC "("
     increaseIndentation
     emit EmptyFC $ "  Idris2_Value *" ++ varName
@@ -819,7 +828,7 @@ createCFunctions n (MkAFun [] anf) = do
     -- and is never updated in place or freed by one of its users.
     -- A use from inside the computation itself runs it again, as a plain
     -- function would.
-    let cn = cName !(getFullName n)
+    let cn = backendIdent !(getFullName n)
     let fn = "Idris2_Value *\{cn}(void)"
     update FunctionDefinitions $ \otherDefs => (fn ++ ";\n") :: otherDefs
     emit EmptyFC "static Idris2_Value *\{cn}_idris2_init(void)"
@@ -845,7 +854,7 @@ createCFunctions n (MkAFun [] anf) = do
 
 createCFunctions n (MkAFun args anf) = do
     let nargs = length args
-    let fn = "Idris2_Value *\{cName !(getFullName n)}"
+    let fn = "Idris2_Value *\{backendIdent !(getFullName n)}"
             ++ (if nargs == 0 then "(void)"
                else if nargs > MaxExtractFunArgs then "(Idris2_Value *var_arglist[\{show nargs}])"
                else ("\n(\n" ++ (joinBy "\n" $ addCommaToList (map (\i =>  "  Idris2_Value * var_" ++ (show i)) args))) ++ "\n)")
@@ -873,7 +882,7 @@ createCFunctions n (MkAFun args anf) = do
 
 
 createCFunctions n (MkACon Nothing _ _) = do
-  let n' = cName n
+  let n' = constructorIdent n
   update FunctionDefinitions $ \otherDefs => "char const idris2_constr_\{n'}[];" :: otherDefs
   emit EmptyFC "char const idris2_constr_\{n'}[] = \{cStringQuoted $ show n};"
   pure ()
@@ -897,7 +906,7 @@ createCFunctions n (MkAForeign ccs fargs ret) = do
                       [lib, header] => update HeaderFiles $ insert header
                       _ => pure ()
              else emit EmptyFC $ additionalFFIStub fctName fargs ret
-          let fnDef = "Idris2_Value *" ++ (cName n) ++ "(" ++ joinBy ", " (replicate (length fargs) "Idris2_Value *") ++ ");"
+          let fnDef = "Idris2_Value *" ++ (backendIdent n) ++ "(" ++ joinBy ", " (replicate (length fargs) "Idris2_Value *") ++ ");"
           update FunctionDefinitions $ \otherDefs => (fnDef ++ "\n") :: otherDefs
           typeVarNameArgList <- createFFIArgList fargs
 
@@ -991,7 +1000,7 @@ footer = do
                         "idris2_setArgs(argc, argv);"
                         ""
           }
-          Idris2_Value *mainExprVal = __mainExpression_0();
+          Idris2_Value *mainExprVal = \{backendIdent (MN "__mainExpression" 0)}();
           idris2_trampoline(mainExprVal);
           return 0; // bye bye
       }

@@ -146,7 +146,7 @@ should target this file (`CHANGELOG_NEXT`).
 ### Backend changes
 
 * Fixed distinct Idris names such as `Bar.baz` and `Bar_baz`
-  generating the same JavaScript identifier.
+  generating the same identifier in JavaScript and RefC.
 
 #### RefC Backend
 
