@@ -2,7 +2,6 @@ module Core.Primitives
 
 import Core.TT
 import Core.Value
-import Libraries.Utils.String
 
 import Data.Vect
 
@@ -39,7 +38,7 @@ castString [NPrimVal fc (B8 i)] = Just (NPrimVal fc (Str (show i)))
 castString [NPrimVal fc (B16 i)] = Just (NPrimVal fc (Str (show i)))
 castString [NPrimVal fc (B32 i)] = Just (NPrimVal fc (Str (show i)))
 castString [NPrimVal fc (B64 i)] = Just (NPrimVal fc (Str (show i)))
-castString [NPrimVal fc (Ch i)] = Just (NPrimVal fc (Str (stripQuotes (show i))))
+castString [NPrimVal fc (Ch i)] = Just (NPrimVal fc (Str (strCons i "")))
 castString [NPrimVal fc (Db i)] = Just (NPrimVal fc (Str (show i)))
 castString _ = Nothing
 

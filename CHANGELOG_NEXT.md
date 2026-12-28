@@ -133,6 +133,8 @@ should target this file (`CHANGELOG_NEXT`).
   conversion, and required `force`/`delay` wrappers are now inserted or removed
   automatically when converting between them (#3938).
 * Fix: Exit non-zero when post-session code generation or the build fails
+* Fixed compile-time casts from `Char` to `String` returning the escape
+  sequence for characters such as newline and lambda.
 
 ### Building/Packaging changes
 
