@@ -4,13 +4,13 @@
 5
 2
 4
-Idris2_Value *Main_insert
+Idris2_Value *N1_Main_Uinsert
 (
     Idris2_Value * var_0
 ,   Idris2_Value * var_1
 ,   Idris2_Value * var_2
 );
-Idris2_Value *Main_insert
+Idris2_Value *N1_Main_Uinsert
 (
     Idris2_Value * var_0
 ,   Idris2_Value * var_1
@@ -79,7 +79,7 @@ Idris2_Value *Main_insert
         int64_t tmp_42 = idris2_extractInt(var_19);
         if (tmp_42 == UINT8_C(1)) {
             idris2_removeReference(var_19);
-            Idris2_Value * var_17 = idris2_trampoline(Main_insert(var_0, var_1, var_5));
+            Idris2_Value * var_17 = idris2_trampoline(N1_Main_Uinsert(var_0, var_1, var_5));
                                                              // Main:8:42--8:46
              // constructor Main.Node                        // Main:8:42--8:46
             if (! constructor_39) {                          // Main:8:42--8:46
@@ -92,7 +92,7 @@ Idris2_Value *Main_insert
             tmp_41 = (Idris2_Value*)constructor_39;
         } else if (tmp_42 == UINT8_C(0)) {
             idris2_removeReference(var_19);
-            Idris2_Value * var_18 = idris2_trampoline(Main_insert(var_0, var_1, var_7));
+            Idris2_Value * var_18 = idris2_trampoline(N1_Main_Uinsert(var_0, var_1, var_7));
                                                              // Main:9:42--9:46
              // constructor Main.Node                        // Main:9:42--9:46
             if (! constructor_39) {                          // Main:9:42--9:46
