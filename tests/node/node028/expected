@@ -12,4 +12,4 @@ function __lazy(thunk) {
 # We expect `__lazy` to be used on the RHS for the top-level constant called `topLevelConst`.
 Top-level constant: 24
 function __lazy(thunk) {
-const LazyIsStillThere_topLevelConst = __lazy(function () {
+const N1_LazyIsStillThere_UtopLevelConst = __lazy(function () {
