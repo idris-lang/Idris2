@@ -94,8 +94,11 @@ main = do
                 0xffffffffffffffff  => "0xffffffffffffffff"
                 0 => "zero"
                 32768 => "32678"
+                0x100000000 => "2^32"
+                0x8000000000000000 => "2^63"
                 x => "?" ++ show x
-                ) $ [ the Bits64 0xffffffffffffffff, 0, 32768 ]
+                ) $ [ the Bits64 0xffffffffffffffff, 0, 32768
+                    , 0x100000000, 0x8000000000000000 ]
 
 
 
