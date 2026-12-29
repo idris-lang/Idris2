@@ -14,16 +14,47 @@
       (cons (vector-ref desc 2)
             (blodwen-read-args (vector-ref desc 3)))))
 
-(define blodwen-lazy
-  (lambda (f)
-    (let ((evaluated #f) (res void))
-      (lambda ()
-        (if (not evaluated)
-            (begin (set! evaluated #t)
-                   (set! res (f))
-                   (set! f void))
-            (void))
-        res))))
+;; A zero-argument top-level definition, evaluated once, at its first use,
+;; also when several threads use it for the first time together.
+;;
+;; `blodwen-lazy` returns a procedure of no arguments around a cell,
+;; #(value thunk mutex). `value` is the cell itself until the value is
+;; known. A use reads it once and locks nothing when it finds the value.
+;; Otherwise it locks the mutex of this definition, so the other threads
+;; wait for the value and do not evaluate `thunk` themselves.
+;;
+;; A use from inside `thunk` on the thread that holds the mutex evaluates
+;; `thunk` again, as a plain function would; the evaluation that finishes
+;; first sets the value and the outer one returns it. The mutex is unlocked
+;; when `thunk` raises, and the next use then evaluates it again.
+(define (blodwen-lazy-eval c)
+  (define (run)
+    (let* ((v ((vector-ref c 1)))
+           (s (vector-ref c 0)))
+      (if (eq? s c)
+          (begin (vector-set! c 0 v)
+                 (vector-set! c 1 #f)
+                 v)
+          s)))
+  (let ((m (vector-ref c 2)))
+    (if (eq? (mutex-state m) (current-thread))
+        (run)
+        (dynamic-wind
+          (lambda () (mutex-lock! m))
+          (lambda ()
+            (if (eq? (vector-ref c 0) c)
+                (run)
+                (vector-ref c 0)))
+          (lambda () (mutex-unlock! m))))))
+
+(define (blodwen-lazy f)
+  (let ((c (vector #f f (make-mutex))))
+    (vector-set! c 0 c)
+    (lambda ()
+      (let ((s (vector-ref c 0)))
+        (if (eq? s c)
+            (blodwen-lazy-eval c)
+            s)))))
 
 (define (blodwen-delay-lazy f)
   f)

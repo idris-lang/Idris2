@@ -5,16 +5,53 @@
     [(windows) "windows"]
     [else "unknown"]))
 
-(define blodwen-lazy
-  (lambda (f)
-    (let ([evaluated #f] [res void])
-      (lambda ()
-        (if (not evaluated)
-            (begin (set! evaluated #t)
-                   (set! res (f))
-                   (set! f void))
-            (void))
-        res))))
+;; A zero-argument top-level definition, evaluated once, at its first use,
+;; also when several threads use it for the first time together.
+;;
+;; `blodwen-lazy` returns a procedure of no arguments that closes over a
+;; variable `v` and a cell `c`, #(thunk semaphore owner value). `v` and
+;; `value` are the cell itself until the value is known. A use reads `v`
+;; once and waits on nothing when it finds the value. Otherwise it waits on
+;; the semaphore of this definition, so the other threads wait for the
+;; value and do not evaluate `thunk` themselves. Every use that went the
+;; slow way then copies the value of the cell to `v`. (Reading a variable
+;; of the closure is cheaper here than `vector-ref`.)
+;;
+;; `owner` is the thread that is evaluating `thunk`. A use from inside
+;; `thunk` on that thread evaluates `thunk` again, as a plain function
+;; would; the evaluation that finishes first sets the value and the outer
+;; one returns it. The semaphore is posted when `thunk` raises, and the next
+;; use then evaluates it again.
+(define (blodwen-lazy-eval c)
+  (define (run)
+    (if (eq? (vector-ref c 3) c)
+        (let ([v ((vector-ref c 0))])
+          (when (eq? (vector-ref c 3) c)
+            (vector-set! c 3 v)
+            (vector-set! c 0 #f))
+          (vector-ref c 3))
+        (vector-ref c 3)))
+  (if (eq? (vector-ref c 2) (current-thread))
+      (run)
+      (call-with-semaphore
+        (vector-ref c 1)
+        (lambda ()
+          (dynamic-wind
+            (lambda () (vector-set! c 2 (current-thread)))
+            run
+            (lambda () (vector-set! c 2 #f)))))))
+
+(define (blodwen-lazy f)
+  (let* ([c (vector f (make-semaphore 1) #f #f)]
+         [v c])
+    (vector-set! c 3 c)
+    (lambda ()
+      (let ([s v])
+        (if (eq? s c)
+            (let ([x (blodwen-lazy-eval c)])
+              (set! v x)
+              x)
+            s)))))
 
 (define bwp 'bwp)
 
