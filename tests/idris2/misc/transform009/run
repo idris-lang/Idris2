@@ -1,0 +1,4 @@
+. ../../../testutils.sh
+
+run Issue3976.idr
+run Main.idr

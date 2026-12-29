@@ -243,7 +243,6 @@ mutual
     where
       metavarImp : ElabMode -> Bool
       metavarImp (InLHS _) = True
-      metavarImp InTransform = True
       metavarImp _ = False
 
   makeDefImplicit : {vars : _} ->

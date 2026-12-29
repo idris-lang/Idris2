@@ -999,7 +999,7 @@ export
 TTC Def where
   toBuf None = tag 0
   toBuf (PMDef pi args ct rt pats)
-      = do tag 1; toBuf pi; toBuf args; toBuf ct; toBuf pats
+      = do tag 1; toBuf pi; toBuf args; toBuf ct; toBuf rt; toBuf pats
   toBuf (ExternDef a)
       = do tag 2; toBuf a
   toBuf (ForeignDef a cs)
@@ -1027,8 +1027,9 @@ TTC Def where
              1 => do pi <- fromBuf
                      args <- fromBuf
                      ct <- fromBuf
+                     rt <- fromBuf
                      pats <- fromBuf
-                     pure (PMDef pi args ct (Unmatched "") pats)
+                     pure (PMDef pi args ct rt pats)
              2 => do a <- fromBuf
                      pure (ExternDef a)
              3 => do a <- fromBuf

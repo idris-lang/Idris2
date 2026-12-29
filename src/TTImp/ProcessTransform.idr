@@ -1,6 +1,7 @@
 module TTImp.ProcessTransform
 
 import Core.Env
+import Core.LinearCheck
 import Core.Metadata
 import Core.UnifyState
 
@@ -32,5 +33,6 @@ processTransform eopts nest env fc tn_in lhs rhs
          rhstm <- wrapError (InRHS fc tn_in) $
                        checkTermSub tidx InExpr (InTrans :: eopts) nest' env' env sub' rhs (gnf env' lhsty)
          clearHoleLHS
+         rhstm <- linearCheck fc linear Erase env' rhstm
          logTerm "transform.rhs" 3 "Transform RHS" rhstm
          addTransform fc (MkTransform tn env' lhstm rhstm)
