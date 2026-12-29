@@ -1,0 +1,4 @@
+. ../../testutils.sh
+
+idris2 -o numericCasts Main.idr
+$VALGRIND ./build/exec/numericCasts
