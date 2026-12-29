@@ -151,6 +151,11 @@ should target this file (`CHANGELOG_NEXT`).
 * A top-level `Lazy` definition is an ordinary delayed value that keeps its
   result. Passing one on unforced no longer crashes (Racket, incremental
   compilation, and Chez with `lazy=weakMemo`).
+* A top-level definition without arguments that was evaluated again at every
+  use (one that is recursive or can reach a crash, and every one under
+  incremental compilation) is evaluated at its first use and the result is
+  kept. Threads that use it for the first time together wait for one
+  evaluation and share the result.
 
 #### RefC Backend
 

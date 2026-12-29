@@ -682,9 +682,10 @@ parameters (constants : SortedSet Name)
 
   schDef n (MkNmFun [] exp)
      = if contains n constants
+          -- a value, built when the program is loaded
           then pure $ "(define " ++ schName !(getFullName n) ++ " " ++ !(schExp 0 exp) ++ ")\n"
-          else pure $ "(define " ++ schName !(getFullName n) ++ " (lambda () " ++ !(schExp 0 exp) ++ "))\n"
-
+          -- evaluated at the first use and remembered
+          else pure $ "(define " ++ schName !(getFullName n) ++ " (blodwen-lazy (lambda () " ++ !(schExp 0 exp) ++ ")))\n"
 
   schDef n (MkNmFun args exp)
      = pure $ "(define " ++ schName !(getFullName n) ++ " (lambda (" ++ schArglist args ++ ") "
