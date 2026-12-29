@@ -156,6 +156,11 @@ should target this file (`CHANGELOG_NEXT`).
   incremental compilation) is evaluated at its first use and the result is
   kept. Threads that use it for the first time together wait for one
   evaluation and share the result.
+* A top-level definition without arguments is no longer evaluated when the
+  program starts, unless it is already a value (constructors, functions and
+  literals). It is evaluated at its first use and the result is kept. Before,
+  an unused definition that was costly, crashed or did not terminate cost
+  time, crashed or hung the program.
 
 #### RefC Backend
 
