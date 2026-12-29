@@ -1,0 +1,13 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR
+. ../../../testutils.sh
+set -e
+
+# Put the only copy of the imported module under an extra TTC root.
+idris2_no_clean --source-dir extra --build-dir "build/extra package" --check extra/Nested/Marker.idr >/dev/null
+export IDRIS2_PATH="./build/extra package/ttc/"
+idris2_no_clean --build-dir build/first --exec main Main.idr
+
+# A fresh build with both copies must prefer the local one.
+idris2_no_clean --source-dir local --check local/Nested/Marker.idr >/dev/null
+idris2_no_clean --exec main Main.idr
