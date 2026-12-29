@@ -1,0 +1,3 @@
+plain: evaluated 1 time(s), counter 8
+viaPartial: evaluated 1 time(s), counter 8
+lazyC: evaluated 1 time(s), counter 8
