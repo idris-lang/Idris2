@@ -324,10 +324,10 @@ mutual
           else catchall
         _ => catchall
     prettyPrec d (PWithApp _ f a) = prettyPrec d f <++> pipe <++> prettyPrec d a
-    prettyPrec d (PDelayed _ LInf ty) = parenthesise (d > startPrec) $ "Inf" <++> prettyPrec appPrec ty
-    prettyPrec d (PDelayed _ _ ty) = parenthesise (d > startPrec) $ "Lazy" <++> prettyPrec appPrec ty
-    prettyPrec d (PDelay _ tm) = parenthesise (d > startPrec) $ "Delay" <++> prettyPrec appPrec tm
-    prettyPrec d (PForce _ tm) = parenthesise (d > startPrec) $ "Force" <++> prettyPrec appPrec tm
+    prettyPrec d (PDelayed _ LInf) = "Inf"
+    prettyPrec d (PDelayed {}) = "Lazy"
+    prettyPrec d (PDelay _) = "Delay"
+    prettyPrec d (PForce _) = "Force"
     prettyPrec d (PAutoApp _ f a) =
       parenthesise (d > startPrec) $ group $ prettyPrec leftAppPrec f <++> "@" <+> braces (pretty a)
     prettyPrec d (PNamedApp _ f n (PRef _ a)) =

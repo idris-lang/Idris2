@@ -1,0 +1,30 @@
+1/1: Building Main (Main.idr)
+Main> Main.makeLazy : Type -> Type
+makeLazy = Lazy
+Main> Main.makeLazies : List Type -> List Type
+makeLazies = map Lazy
+Main> Main.makeLazies' : List Type -> List Type
+makeLazies' xs = map Lazy xs
+Main> Main.makeInf : Type -> Type
+makeInf = Inf
+Main> Main.makeInfs : List Type -> List Type
+makeInfs = map Inf
+Main> Main.makeInfs' : List Type -> List Type
+makeInfs' xs = map Inf xs
+Main> Main.delayList : List a -> Lazy (List a)
+delayList = Delay
+Main> Main.forceList : Lazy (List a) -> List a
+forceList = Force
+Main> Main.mapDelay : List a -> List (Lazy a)
+mapDelay = map Delay
+Main> Main.mapDelay' : List a -> List (Lazy a)
+mapDelay' xs = map Delay xs
+Main> Main.isJustLazy : Lazy (Maybe a) -> Bool
+isJustLazy (Delay (Just _)) = True
+isJustLazy (Delay Nothing) = False
+Main> Main.applyLazy : Lazy (a -> b) -> a -> b
+applyLazy f x = Force f x
+Main> Main.replicate : a -> MyStream a
+replicate x = x :: Delay (replicate x)
+Main> 
+Bye for now!

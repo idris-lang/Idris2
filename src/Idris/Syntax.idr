@@ -105,9 +105,9 @@ mutual
        PNamedApp : FC -> PTerm' nm -> Name -> PTerm' nm -> PTerm' nm
        PAutoApp : FC -> PTerm' nm -> PTerm' nm -> PTerm' nm
 
-       PDelayed : FC -> LazyReason -> PTerm' nm -> PTerm' nm
-       PDelay : FC -> PTerm' nm -> PTerm' nm
-       PForce : FC -> PTerm' nm -> PTerm' nm
+       PDelayed : FC -> LazyReason -> PTerm' nm
+       PDelay : FC -> PTerm' nm
+       PForce : FC -> PTerm' nm
 
        PSearch : FC -> (depth : Nat) -> PTerm' nm
        PPrimVal : FC -> Constant -> PTerm' nm
@@ -179,9 +179,9 @@ mutual
   getPTermLoc (PWithApp fc _ _) = fc
   getPTermLoc (PAutoApp fc _ _) = fc
   getPTermLoc (PNamedApp fc _ _ _) = fc
-  getPTermLoc (PDelayed fc _ _) = fc
-  getPTermLoc (PDelay fc _) = fc
-  getPTermLoc (PForce fc _) = fc
+  getPTermLoc (PDelayed fc _) = fc
+  getPTermLoc (PDelay fc) = fc
+  getPTermLoc (PForce fc) = fc
   getPTermLoc (PSearch fc _) = fc
   getPTermLoc (PPrimVal fc _) = fc
   getPTermLoc (PQuote fc _) = fc
@@ -890,14 +890,10 @@ parameters {0 nm : Type} (toName : nm -> Name)
   showPTermPrec d (PWithApp _ f a) = showPTermPrec d f ++ " | " ++ showPTermPrec d a
   showPTermPrec d (PAutoApp _ f a)
         = showPTermPrec d f ++ " @{" ++ showPTermPrec d a ++ "}"
-  showPTermPrec d (PDelayed _ LInf ty)
-        = showParens (d >= App) $ "Inf " ++ showPTermPrec App ty
-  showPTermPrec d (PDelayed _ _ ty)
-        = showParens (d >= App) $ "Lazy " ++ showPTermPrec App ty
-  showPTermPrec d (PDelay _ tm)
-        = showParens (d >= App) $ "Delay " ++ showPTermPrec App tm
-  showPTermPrec d (PForce _ tm)
-        = showParens (d >= App) $ "Force " ++ showPTermPrec App tm
+  showPTermPrec d (PDelayed _ LInf) = "Inf"
+  showPTermPrec d (PDelayed {}) = "Lazy"
+  showPTermPrec d (PDelay _) = "Delay"
+  showPTermPrec d (PForce _) = "Force"
   showPTermPrec d (PNamedApp _ f n (PRef _ a))
         = if n == (toName a)
              then showPTermPrec d f ++ " {" ++ showPrec d n ++ "}"

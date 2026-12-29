@@ -37,6 +37,7 @@ Show VirtualIdent where
 
 public export
 data OriginDesc : Type where
+  [noHints]
   ||| Anything that originates in physical Idris source files is assigned a
   ||| `PhysicalIdrSrc modIdent`,
   |||   where `modIdent` is the top-level module identifier of that file.

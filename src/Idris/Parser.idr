@@ -119,30 +119,37 @@ plhs = MkParseOpts {eqOK = False, withOK = False}
 %hide Prelude.(<*>)
 %hide Core.Core.(<*>)
 
+atomWithFC : OriginDesc => Rule (FC -> PTerm) -> Rule PTerm
+atomWithFC f
+    = do x <- bounds f
+         pure (x.val x.toFC)
+
+%inline
+simpleAtom : OriginDesc => Decoration -> String -> (FC -> PTerm) -> Rule PTerm
+simpleAtom @{fname} decor ident f
+    = atomWithFC $ decorate fname decor $ exactIdent ident $> f
+
 atom : OriginDesc -> Rule PTerm
 atom fname
-    = do x <- bounds $ decorate fname Typ $ exactIdent "Type"
-         pure (PType (boundToFC fname x))
-  <|> do x <- bounds $ name
-         pure (PRef (boundToFC fname x) x.val)
-  <|> do x <- bounds $ dependentDecorate fname constant $ \c =>
-                       if isPrimType c
-                       then Typ
-                       else Data
-         pure (PPrimVal (boundToFC fname x) x.val)
-  <|> do x <- bounds $ decoratedSymbol fname "_"
-         pure (PImplicit (boundToFC fname x))
-  <|> do x <- bounds $ symbol "?"
-         pure (PInfer (boundToFC fname x))
-  <|> do x <- bounds $ holeName
-         actH x.val -- record the hole name in the parser
-         pure (PHole (boundToFC fname x) False x.val)
-  <|> do x <- bounds $ decorate fname Data $ pragma "MkWorld"
-         pure (PPrimVal (boundToFC fname x) WorldVal)
-  <|> do x <- bounds $ decorate fname Typ  $ pragma "World"
-         pure (PPrimVal (boundToFC fname x) $ PrT WorldType)
-  <|> do x <- bounds $ decoratedPragma fname "search"
-         pure (PSearch (boundToFC fname x) 50)
+    = simpleAtom Typ "Type" PType
+  <|> do atomWithFC $ flip PRef <$> name
+  <|> do atomWithFC $ do x <- dependentDecorate fname constant $ \c =>
+                                if isPrimType c
+                                  then Typ
+                                  else Data
+                         pure $ flip PPrimVal x
+  <|> do atomWithFC $ decoratedSymbol fname "_" $> PImplicit
+  <|> do atomWithFC $ symbol "?" $> PInfer
+  <|> do atomWithFC $ do x <- holeName
+                         actH x -- record the hole name in the parser
+                         pure $ \fc => PHole fc False x
+  <|> do atomWithFC $ decorate fname Data $ pragma "MkWorld" $> flip PPrimVal WorldVal
+  <|> do atomWithFC $ decorate fname Typ $ pragma "World" $> flip PPrimVal (PrT WorldType)
+  <|> do atomWithFC $ decoratedPragma fname "search" $> flip PSearch 50
+  <|> simpleAtom Typ  "Lazy"  (flip PDelayed LLazy)
+  <|> simpleAtom Typ  "Inf"   (flip PDelayed LInf)
+  <|> simpleAtom Data "Delay" PDelay
+  <|> simpleAtom Data "Force" PForce
 
 whereBlock : OriginDesc -> Int -> Rule (List PDecl)
 whereBlock fname col
@@ -226,7 +233,6 @@ mutual
       = case_ fname indents
     <|> doBlock fname indents
     <|> lam fname indents
-    <|> lazy fname indents
     <|> if_ fname indents
     <|> with_ fname indents
     <|> do b <- bounds (MkPair <$> simpleExpr fname indents <*> many (argExpr q fname indents))
@@ -253,8 +259,7 @@ mutual
 
   argExpr : ParseOpts -> OriginDesc -> IndentInfo -> Rule (List ArgType)
   argExpr q fname indents
-      = do continue indents
-           arg <- simpleExpr fname indents
+      = do arg <- simpleArg fname indents
            the (EmptyRule _) $ case arg of
                 PHole loc _ n => pure [UnnamedExpArg (PHole loc True n)]
                 t => pure [UnnamedExpArg t]
@@ -579,6 +584,11 @@ mutual
     <|> do b <- bounds (forget <$> some (bounds postfixProj))
            pure $ let projs = map (\ proj => (boundToFC fname proj, proj.val)) b.val in
                   PPostfixAppPartial (boundToFC fname b) projs
+
+  %inline
+  simpleArg : OriginDesc -> IndentInfo -> Rule PTerm
+  simpleArg fname indents
+    = continue indents *> simpleExpr fname indents
 
   simplerExpr : OriginDesc -> IndentInfo -> Rule PTerm
   simplerExpr fname indents
@@ -1014,25 +1024,6 @@ mutual
   patAlt fname indents
       = do decoratedSymbol fname "|"
            caseAlt fname indents
-
-  lazy : OriginDesc -> IndentInfo -> Rule PTerm
-  lazy fname indents
-      = do tm <- bounds (decorate fname Typ (exactIdent "Lazy")
-                         *> simpleExpr fname indents
-                         <* mustFailBecause "Lazy only takes one argument" (continue indents >> simpleExpr fname indents))
-           pure (PDelayed (boundToFC fname tm) LLazy tm.val)
-    <|> do tm <- bounds (decorate fname Typ (exactIdent "Inf")
-                         *> simpleExpr fname indents
-                         <* mustFailBecause "Inf only takes one argument" (continue indents >> simpleExpr fname indents))
-           pure (PDelayed (boundToFC fname tm) LInf tm.val)
-    <|> do tm <- bounds (decorate fname Data (exactIdent "Delay")
-                         *> simpleExpr fname indents
-                         <* mustFailBecause "Delay only takes one argument" (continue indents >> simpleExpr fname indents))
-           pure (PDelay (boundToFC fname tm) tm.val)
-    <|> do tm <- bounds (decorate fname Data (exactIdent "Force")
-                         *> simpleExpr fname indents
-                         <* mustFailBecause "Force only takes one argument" (continue indents >> simpleExpr fname indents))
-           pure (PForce (boundToFC fname tm) tm.val)
 
   binder : OriginDesc -> IndentInfo -> Rule PTerm
   binder fname indents
@@ -1797,7 +1788,7 @@ parameters {auto fname : OriginDesc} {auto indents : IndentInfo}
            impls  <- implBinds fname indents (isJust iname)
            cons   <- constraints fname indents
            n      <- decorate fname Typ name
-           params <- many (continue indents *> simpleExpr fname indents)
+           params <- many $ simpleArg fname indents
            nusing <- option [] $ decoratedKeyword fname "using"
                               *> forget <$> some (decorate fname Function name)
            body <- optional $ decoratedKeyword fname "where" *> blockAfter col (topDecl fname)
@@ -2432,21 +2423,6 @@ docArgCmd parseCmd command doc = (names, DocArg, doc, parse)
     names : List String
     names = extractNames parseCmd
 
-    -- by default, lazy primitives must be followed by a simpleExpr, so we have
-    -- this custom parser for the doc case
-    docLazyPrim : Rule PTerm
-    docLazyPrim =
-      let placeholeder : PTerm' Name
-          placeholeder = PHole EmptyFC False "lazyDocPlaceholeder"
-      in  do exactIdent "Lazy"    -- v
-             pure (PDelayed EmptyFC LLazy placeholeder)
-      <|> do exactIdent "Inf"     -- v
-             pure (PDelayed EmptyFC LInf placeholeder)
-      <|> do exactIdent "Delay"
-             pure (PDelay EmptyFC placeholeder)
-      <|> do exactIdent "Force"
-             pure (PForce EmptyFC placeholeder)
-
     parse : Rule REPLCmd
     parse = do
       symbol ":"
@@ -2462,10 +2438,7 @@ docArgCmd parseCmd command doc = (names, DocArg, doc, parse)
               <|> TermQuote <$ symbol "`(" <* symbol ")"
               <|> DeclQuote <$ symbol "`[" <* symbol "]"
               )
-        <|> APTerm <$> (
-              docLazyPrim
-              <|> typeExpr pdef (Virtual Interactive) init
-              )
+        <|> APTerm <$> typeExpr pdef (Virtual Interactive) init
       pure (command dir)
 
 declsArgCmd : ParseCmd -> (List PDecl -> REPLCmd) -> String -> CommandDefinition

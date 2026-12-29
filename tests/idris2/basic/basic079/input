@@ -1,0 +1,13 @@
+:printdef makeLazy
+:printdef makeLazies
+:printdef makeLazies'
+:printdef makeInf
+:printdef makeInfs
+:printdef makeInfs'
+:printdef delayList
+:printdef forceList
+:printdef mapDelay
+:printdef mapDelay'
+:printdef isJustLazy
+:printdef applyLazy
+:printdef replicate

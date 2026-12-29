@@ -1,0 +1,6 @@
+. ../../../testutils.sh
+
+check LazyIndent.idr
+check InfIndent.idr
+check DelayIndent.idr
+check ForceIndent.idr

@@ -1,0 +1,23 @@
+1/1: Building Main (Main.idr)
+Error: While processing type of badLazy. When unifying:
+    Type
+and:
+    Type -> Type
+Mismatch between: Type and Type -> Type.
+
+Main:1:11--1:23
+ 1 | badLazy : Lazy Int Nat
+               ^^^^^^^^^^^^
+
+Error: While processing type of badInf. When unifying:
+    Type
+and:
+    Type -> Type
+Mismatch between: Type and Type -> Type.
+
+Main:3:10--3:21
+ 1 | badLazy : Lazy Int Nat
+ 2 |
+ 3 | badInf : Inf Int Nat
+              ^^^^^^^^^^^
+

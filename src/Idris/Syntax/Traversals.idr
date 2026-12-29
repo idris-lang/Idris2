@@ -66,15 +66,12 @@ mapPTermM f = goPTerm where
                    <*> pure n
                    <*> goPTerm y
       >>= f
-    goPTerm (PDelayed fc x y) =
-      PDelayed fc x <$> goPTerm y
-      >>= f
-    goPTerm (PDelay fc x) =
-      PDelay fc <$> goPTerm x
-      >>= f
-    goPTerm (PForce fc x) =
-      PForce fc <$> goPTerm x
-      >>= f
+    goPTerm (PDelayed fc x) =
+      f $ PDelayed fc x
+    goPTerm (PDelay fc) =
+      f $ PDelay fc
+    goPTerm (PForce fc) =
+      f $ PForce fc
     goPTerm t@(PSearch {}) = f t
     goPTerm t@(PPrimVal {}) = f t
     goPTerm (PQuote fc x) =
@@ -431,12 +428,12 @@ mapPTerm f = goPTerm where
       = f $ PAutoApp fc (goPTerm x) (goPTerm y)
     goPTerm (PNamedApp fc x n y)
       = f $ PNamedApp fc (goPTerm x) n (goPTerm y)
-    goPTerm (PDelayed fc x y)
-      = f $ PDelayed fc x (goPTerm y)
-    goPTerm (PDelay fc x)
-      = f $ PDelay fc $ goPTerm x
-    goPTerm (PForce fc x)
-      = f $ PForce fc $ goPTerm x
+    goPTerm (PDelayed fc x)
+      = f $ PDelayed fc x
+    goPTerm (PDelay fc)
+      = f $ PDelay fc
+    goPTerm (PForce fc)
+      = f $ PForce fc
     goPTerm t@(PSearch {}) = f t
     goPTerm t@(PPrimVal {}) = f t
     goPTerm (PQuote fc x)
@@ -630,9 +627,9 @@ substFC fc = mapPTerm $ \case
   PWithApp _ x y => PWithApp fc x y
   PNamedApp _ x n y => PNamedApp fc x n y
   PAutoApp _ x y => PAutoApp fc x y
-  PDelayed _ x y => PDelayed fc x y
-  PDelay _ x => PDelay fc x
-  PForce _ x => PForce fc x
+  PDelayed _ x => PDelayed fc x
+  PDelay _ => PDelay fc
+  PForce _ => PForce fc
   PSearch _ depth => PSearch fc depth
   PPrimVal _ x => PPrimVal fc x
   PQuote _ x => PQuote fc x
