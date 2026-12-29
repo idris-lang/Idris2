@@ -1,0 +1,9 @@
+main starts
+lazyC:
+  [eval lazyC]
+110
+110
+entry:
+  [eval viaLet]
+entry: 7!
+done
