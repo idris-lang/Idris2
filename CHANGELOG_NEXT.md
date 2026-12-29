@@ -146,6 +146,12 @@ should target this file (`CHANGELOG_NEXT`).
 
 ### Backend changes
 
+#### Chez and Racket Backends
+
+* A top-level `Lazy` definition is an ordinary delayed value that keeps its
+  result. Passing one on unforced no longer crashes (Racket, incremental
+  compilation, and Chez with `lazy=weakMemo`).
+
 #### RefC Backend
 
 * Fixed an issue to do with `alligned_alloc` not existing on older MacOS
