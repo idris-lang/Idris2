@@ -1,0 +1,5 @@
+. ../../../testutils.sh
+
+check Parameters.idr
+check Where.idr
+check Let.idr
