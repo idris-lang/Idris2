@@ -37,11 +37,17 @@ pkgLocalDirectory =
 ------------------------------------------------------------------------
 -- TTC directories
 
+ttcBuildRoot : Dirs -> String
+ttcBuildRoot d = build_dir d </> "ttc"
+
+extraSearchRoots : Dirs -> List String
+extraSearchRoots d = extra_dirs d ++ package_dirs d
+
 export
 ttcBuildDirectory : {auto c : Ref Ctxt Defs} -> Core String
 ttcBuildDirectory =
   do d <- getDirs
-     pure (build_dir d </> "ttc" </> show ttcVersion)
+     pure (ttcBuildRoot d </> show ttcVersion)
 
 export
 libInstallDirectory : {auto c : Ref Ctxt Defs} -> String -> Core String
@@ -63,7 +69,7 @@ export
 extraSearchDirectories : {auto c : Ref Ctxt Defs} -> Core (List String)
 extraSearchDirectories =
   do d <- getDirs
-     pure (map (</> show ttcVersion) (extra_dirs d ++ package_dirs d))
+     pure (map (</> show ttcVersion) (extraSearchRoots d))
 
 ------------------------------------------------------------------------
 
@@ -195,10 +201,10 @@ export
 nsToPath : {auto c : Ref Ctxt Defs} ->
            FC -> ModuleIdent -> Core (Either Error String)
 nsToPath loc ns
-    = do bdir <- ttcBuildDirectory
-         ttcs <- extraSearchDirectories
-         let fname = ModuleIdent.toPath ns <.> "ttc"
-         Just f <- search fname (bdir :: ttcs)
+    = do d <- getDirs
+         -- All candidates share the version directory and module filename.
+         let fname = show ttcVersion </> (ModuleIdent.toPath ns <.> "ttc")
+         Just f <- search fname (ttcBuildRoot d :: extraSearchRoots d)
             | Nothing => pure (Left (ModuleNotFound loc ns))
          pure (Right f)
   where
