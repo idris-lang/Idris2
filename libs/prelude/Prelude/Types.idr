@@ -1000,12 +1000,24 @@ ord = prim__cast_CharInt
 -----------------------
 
 public export
+inf : Double
+inf = 1.0 / 0.0
+
+public export
+nan : Double
+nan = 0.0 / 0.0
+
+public export
 pi : Double
 pi = 3.14159265358979323846
 
 public export
 euler : Double
 euler = 2.7182818284590452354
+
+public export
+isNan : Double -> Bool
+isNan x = x /= x
 
 public export
 exp : Double -> Double

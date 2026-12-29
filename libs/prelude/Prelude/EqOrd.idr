@@ -246,6 +246,16 @@ Ord Double where
   (>) x y = intToBool (prim__gt_Double x y)
   (>=) x y = intToBool (prim__gte_Double x y)
 
+  max x y =
+    if isNan x then x else
+    if isNan y then y else
+    if x > y then x else y
+
+  min x y =
+    if isNan x then x else
+    if isNan y then y else
+    if (x < y) then x else y
+
 public export
 Ord String where
   (<) x y = intToBool (prim__lt_String x y)

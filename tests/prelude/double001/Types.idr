@@ -1,7 +1,3 @@
-nan, inf : Double
-nan = 0.0 / 0.0
-inf = 1.0 / 0.0
-
 powDoubleCases : List Double
 powDoubleCases = [
     pow (-inf) (-inf),
