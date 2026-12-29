@@ -139,7 +139,7 @@ interface Eq ty => Ord ty where
 
   total
   min : ty -> ty -> ty
-  min x y = if (x < y) then x else y
+  min x y = if x < y then x else y
 
 export
 comparing : Ord a => (b -> a) -> b -> b -> Ordering
@@ -254,7 +254,7 @@ Ord Double where
   min x y =
     if isNan x then x else
     if isNan y then y else
-    if (x < y) then x else y
+    if x < y then x else y
 
 public export
 Ord String where
