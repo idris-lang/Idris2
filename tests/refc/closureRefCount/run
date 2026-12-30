@@ -1,0 +1,6 @@
+. ../../testutils.sh
+
+idris2 -o closureRefCount Main.idr
+# Not under $VALGRIND: it keeps freed memory readable, so the output would
+# be right even if the closure had been freed too early.
+./build/exec/closureRefCount
