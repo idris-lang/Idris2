@@ -179,6 +179,12 @@ should target this file (`CHANGELOG_NEXT`).
 
 ### Library changes
 
+### Prelude
+
+* Add constants for NaN and infinity.
+* Add function to test for NaN.
+* Fix `min` and `max` on `Double`, so it returns NaN for any NaN argument.
+
 #### Base
 
 * Added `emptyBuffer` to `Data.Buffer`
@@ -197,7 +203,6 @@ should target this file (`CHANGELOG_NEXT`).
   thread blocked in one made every other thread wait at its next garbage
   collection until the call returned.
 * Make the successful line read in `readFilePage` tail recursive
-
 
 #### Contrib
 
