@@ -8,22 +8,34 @@ import Core.Options
 import Core.UnifyState
 import Core.Value
 
-import Libraries.Data.List.SizeOf
+import Data.SnocList
+import Data.SnocList.Quantifiers
+
 import Libraries.Data.SnocList.SizeOf
+import Libraries.Data.VarSet.Core as VarSet
 
 %default covering
 
 -- List of variable usages - we'll count the contents of specific variables
 -- when discharging binders, to ensure that linear names are only used once
 Usage : Scoped
-Usage vars = List (Var vars)
+Usage vars = SnocList (Var vars)
 
-doneScope : Usage (n :: vars) -> Usage vars
+doneScope : Usage (vars :< n) -> Usage vars
 doneScope = mapMaybe isLater
 
+namespace Usage
+  public export
+  empty : Usage vars
+  empty = [<]
+
+  public export
+  single : Var vars -> Usage vars
+  single a = [<a]
+
 count : Nat -> Usage ns -> Nat
-count p [] = 0
-count p (v :: xs)
+count p [<] = 0
+count p (xs :< v)
     = if p == varIdx v then 1 + count p xs else count p xs
 
 undot : NF vars -> NF vars
@@ -35,7 +47,7 @@ mutual
                         {auto c : Ref Ctxt Defs} ->
                         {auto u : Ref UST UState} ->
                         (useInHole : Bool) ->
-                        Var vars -> List (Var vars) ->
+                        Var vars -> VarSet vars ->
                         List (Term vars) -> Core Bool
   updateHoleUsageArgs useInHole var zs [] = pure False
   updateHoleUsageArgs useInHole var zs (a :: as)
@@ -50,7 +62,7 @@ mutual
                    {auto c : Ref Ctxt Defs} ->
                    {auto u : Ref UST UState} ->
                    (useInHole : Bool) ->
-                   Var vars -> List (Var vars) ->
+                   Var vars -> VarSet vars ->
                    Term vs -> List (Term vars) ->
                    Core (Term vs)
   updateHoleType useInHole var zs (Bind bfc nm (Pi fc' c e ty) sc) (Local _ r v _ :: as)
@@ -61,7 +73,7 @@ mutual
            then do scty <- updateHoleType False var zs sc as
                    let c' = if useInHole then c else erased
                    pure (Bind bfc nm (Pi fc' c' e ty) scty)
-           else if elem v (map varIdx zs)
+           else if VarSet.elemNat v zs
                 then do scty <- updateHoleType useInHole var zs sc as
                         pure (Bind bfc nm (Pi fc' erased e ty) scty)
                 else do scty <- updateHoleType useInHole var zs sc as
@@ -78,14 +90,14 @@ mutual
                     {auto c : Ref Ctxt Defs} ->
                     {auto u : Ref UST UState} ->
                     (useInHole : Bool) ->
-                    Var vars -> List (Var vars) ->
+                    Var vars -> VarSet vars ->
                     Term vars -> Core Bool
   updateHoleUsage useInHole (MkVar var) zs (Bind _ _ (Let _ _ val _) sc)
       = do h <- updateHoleUsage useInHole (MkVar var) zs val
-           h' <- updateHoleUsage useInHole (MkVar (Later var)) (map weaken zs) sc
+           h' <- updateHoleUsage useInHole (MkVar (Later var)) (weaken @{varSetWeaken} zs) sc
            pure (h || h')
   updateHoleUsage useInHole (MkVar var) zs (Bind _ n b sc)
-      = updateHoleUsage useInHole (MkVar (Later var)) (map weaken zs) sc
+      = updateHoleUsage useInHole (MkVar (Later var)) (weaken @{varSetWeaken} zs) sc
   updateHoleUsage useInHole var zs (Meta fc n i args)
       = do defs <- get Ctxt
            Just gdef <- lookupCtxtExact (Resolved i) (gamma defs)
@@ -165,12 +177,12 @@ mutual
       -- count the usage if we're in a linear context. If not, the usage doesn't
       -- matter
       used : RigCount -> Usage vars
-      used r = if isLinear r then [MkVar prf] else []
+      used r = if isLinear r then Usage.single (MkVar prf) else Usage.empty
 
   lcheck rig mode env (Ref fc nt fn)
       = do logC "quantity" 15 $ do pure "lcheck Ref \{show (nt)} \{show !(toFullNames fn)}"
            ty <- lcheckDef fc rig mode env fn
-           pure (Ref fc nt fn, gnf env (embed ty), [])
+           pure (Ref fc nt fn, gnf env (embed ty), Usage.empty)
 
   -- If the meta has a definition, and we're not in Rig0, expand it first
   -- and check the result.
@@ -230,13 +242,13 @@ mutual
                               Lam {} => eraseLinear env
                               _ => env
                          else env
-           (sc', sct, usedsc) <- lcheck rig mode (b' :: env') sc
+           (sc', sct, usedsc) <- lcheck rig mode (Env.bind env' b') sc
 
            let used_in = count 0 usedsc
            holeFound <- if mode == Check && isLinear (multiplicity b)
                            then updateHoleUsage (used_in == 0)
                                          first
-                                         (map weaken (getErased env'))
+                                         (weaken @{varSetWeaken} (getErased env'))
                                          sc'
                            else pure False
 
@@ -305,7 +317,7 @@ mutual
                   do when (mode /= Erase) $ needFunctionType f' gfty
                      -- we don't do any linearity checking when `mode` is set to
                      -- to `Erase`, so returning an empty usage is fine
-                     pure (App fc f a, gErased fc, [])
+                     pure (App fc f a, gErased fc, Usage.empty)
                 _ =>
                   needFunctionType f' gfty
     where
@@ -340,14 +352,14 @@ mutual
                 _ => throw (GenericMsg fc "Not a delayed type")
   lcheck rig mode env (PrimVal fc c)
       = do log "quantity" 15 "lcheck PrimVal"
-           pure (PrimVal fc c, gErased fc, [])
+           pure (PrimVal fc c, gErased fc, Usage.empty)
   lcheck rig mode env (Erased fc i)
       = do log "quantity" 15 "lcheck Erased"
-           pure (Erased fc i, gErased fc, [])
+           pure (Erased fc i, gErased fc, Usage.empty)
   lcheck rig mode env (TType fc u)
       -- Not universe checking here, just use the top of the hierarchy
       = do log "quantity" 15 "lcheck TType"
-           pure (TType fc u, gType fc (MN "top" 0), [])
+           pure (TType fc u, gType fc (MN "top" 0), Usage.empty)
 
   lcheckBinder : {vars : _} ->
                  {auto c : Ref Ctxt Defs} ->
@@ -357,29 +369,29 @@ mutual
                  Core (Binder (Term vars), Glued vars, Usage vars)
   lcheckBinder rig mode env (Lam fc c x ty)
       = do (tyv, tyt, _) <- lcheck erased mode env ty
-           pure (Lam fc c x tyv, tyt, [])
+           pure (Lam fc c x tyv, tyt, Usage.empty)
   lcheckBinder rig mode env (Let fc rigc val ty)
       = do (tyv, tyt, _) <- lcheck erased mode env ty
            (valv, valt, vs) <- lcheck (rig |*| rigc) mode env val
            pure (Let fc rigc valv tyv, tyt, vs)
   lcheckBinder rig mode env (Pi fc c x ty)
       = do (tyv, tyt, _) <- lcheck (rig |*| c) mode env ty
-           pure (Pi fc c x tyv, tyt, [])
+           pure (Pi fc c x tyv, tyt, Usage.empty)
   lcheckBinder rig mode env (PVar fc c p ty)
       = do (tyv, tyt, _) <- lcheck erased mode env ty
-           pure (PVar fc c p tyv, tyt, [])
+           pure (PVar fc c p tyv, tyt, Usage.empty)
   lcheckBinder rig mode env (PLet fc rigc val ty)
       = do (tyv, tyt, _) <- lcheck erased mode env ty
            (valv, valt, vs) <- lcheck (rig |*| rigc) mode env val
            pure (PLet fc rigc valv tyv, tyt, vs)
   lcheckBinder rig mode env (PVTy fc c ty)
       = do (tyv, tyt, _) <- lcheck erased mode env ty
-           pure (PVTy fc c tyv, tyt, [])
+           pure (PVTy fc c tyv, tyt, Usage.empty)
 
   discharge : {vars : _} ->
               Defs -> Env Term vars ->
               FC -> (nm : Name) -> Binder (Term vars) -> Glued vars ->
-              Term (nm :: vars) -> Glued (nm :: vars) -> Usage vars ->
+              Term (Scope.bind vars nm) -> Glued (Scope.bind vars nm) -> Usage vars ->
               Core (Term vars, Glued vars, Usage vars)
   discharge defs env fc nm (Lam fc' c x ty) gbindty scope gscopety used
        = do scty <- getTerm gscopety
@@ -439,7 +451,7 @@ mutual
                          (Local _ _ idx p) =>
                            do rest <- getCaseUsage sc env args used rhs
                               let used_in = count idx used
-                              holeFound <- updateHoleUsage (used_in == 0) (MkVar p) [] rhs
+                              holeFound <- updateHoleUsage (used_in == 0) (MkVar p) VarSet.empty rhs
                               let ause
                                   = if holeFound && used_in == 0
                                             then UseUnknown
@@ -478,16 +490,16 @@ mutual
       checkEnvUsage : {vars : _} ->
                       SizeOf done ->
                       RigCount ->
-                      Env Term vars -> Usage (done <>> vars) ->
-                      List (Term (done <>> vars)) ->
-                      Term (done <>> vars) -> Core ()
-      checkEnvUsage s rig [] usage args tm = pure ()
-      checkEnvUsage s rig {done} {vars = nm :: xs} (b :: env) usage args tm
-          = do let pos = mkVarChiply s
+                      Env Term vars -> Usage (vars ++ done) ->
+                      List (Term (vars ++ done)) ->
+                      Term (vars ++ done) -> Core ()
+      checkEnvUsage s rig [<] usage args tm = pure ()
+      checkEnvUsage s rig {done} {vars = xs :< nm} (env :< b) usage args tm
+          = do let pos = mkVar s
                let used_in = count (varIdx pos) usage
 
                holeFound <- if isLinear (multiplicity b)
-                               then updateHoleUsage (used_in == 0) pos [] tm
+                               then updateHoleUsage (used_in == 0) pos VarSet.empty tm
                                else pure False
                let used = if isLinear ((multiplicity b) |*| rig) &&
                              holeFound && used_in == 0
@@ -496,7 +508,10 @@ mutual
                checkUsageOK (getLoc (binderType b))
                             used nm (isLocArg pos args)
                                     ((multiplicity b) |*| rig)
-               checkEnvUsage (s :< nm) rig env usage args tm
+               checkEnvUsage ([<nm] + s) rig env
+                    (rewrite appendAssociative xs [<nm] done in usage)
+                    (rewrite appendAssociative xs [<nm] done in args)
+                    (rewrite appendAssociative xs [<nm] done in tm)
 
       getPUsage : ClosedTerm -> (vs ** (Env Term vs, Term vs, Term vs)) ->
                   Core (List (Name, ArgUsage))
@@ -593,16 +608,16 @@ mutual
                RigCount -> LinearCheckMode -> Env Term vars ->
                Name -> Int -> Def -> List (Term vars) ->
                Core (Term vars, Glued vars, Usage vars)
-  expandMeta rig mode env n idx (PMDef _ [] (STerm _ fn) _ _) args
-      = do tm <- substMeta (embed fn) args zero Subst.empty
+  expandMeta rig mode env n idx (PMDef _ [<] (STerm _ fn) _ _) args
+      = do tm <- substMeta (embed fn) args zero (Subst.empty {tm = Term})
            lcheck rig mode env tm
     where
       substMeta : {drop, vs : _} ->
-                  Term (drop ++ vs) -> List (Term vs) ->
+                  Term (Scope.addInner vs drop) -> List (Term vs) ->
                   SizeOf drop -> SubstEnv drop vs ->
                   Core (Term vs)
       substMeta (Bind bfc n (Lam _ c e ty) sc) (a :: as) drop env
-          = substMeta sc as (suc drop) (a :: env)
+          = substMeta sc as (suc drop) (Subst.bind {tm = Term} env a)
       substMeta (Bind bfc n (Let _ c val ty) sc) as drop env
           = substMeta (subst val sc) as drop env
       substMeta rhs [] drop env = pure (substs drop env rhs)
@@ -637,30 +652,33 @@ mutual
                       ++ " not a function type)"))
   lcheckMeta rig mode env fc n idx [] chk nty
       = do defs <- get Ctxt
-           pure (Meta fc n idx (reverse chk), glueBack defs env nty, [])
+           pure (Meta fc n idx (reverse chk), glueBack defs env nty, Usage.empty)
 
 
 checkEnvUsage : {vars : _} ->
                 {auto c : Ref Ctxt Defs} ->
                 {auto u : Ref UST UState} ->
                 FC -> SizeOf done -> RigCount ->
-                Env Term vars -> Usage (done <>> vars) ->
-                Term (done <>> vars) ->
+                Env Term vars -> Usage (vars ++ done) ->
+                Term (vars ++ done) ->
                 Core ()
-checkEnvUsage fc s rig [] usage tm = pure ()
-checkEnvUsage fc s rig {vars = nm :: xs} (b :: env) usage tm
-    = do let pos = mkVarChiply s
+checkEnvUsage fc s rig [<] usage tm = pure ()
+checkEnvUsage fc s rig {vars = xs :< nm} (env :< b) usage tm
+    = do let pos = mkVar s
          let used_in = count (varIdx pos) usage
 
          holeFound <- if isLinear (multiplicity b)
-                         then updateHoleUsage (used_in == 0) pos [] tm
+                         then updateHoleUsage (used_in == 0) pos VarSet.empty tm
                          else pure False
          let used = if isLinear ((multiplicity b) |*| rig) &&
                        holeFound && used_in == 0
                        then 1
                        else used_in
          checkUsageOK used ((multiplicity b) |*| rig)
-         checkEnvUsage fc (s :< nm) rig env usage tm
+         checkEnvUsage fc ([<nm] + s) rig env
+            (rewrite appendAssociative xs [<nm] done in usage)
+            (rewrite appendAssociative xs [<nm] done in tm)
+
   where
     checkUsageOK : Nat -> RigCount -> Core ()
     checkUsageOK used r = when (isLinear r && used /= 1)

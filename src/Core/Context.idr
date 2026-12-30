@@ -11,11 +11,6 @@ import        Core.Options
 import public Core.Options.Log
 import public Core.TT
 
-import Libraries.Utils.Binary
-import Libraries.Utils.Path
-import Libraries.Utils.Scheme
-import Libraries.Text.PrettyPrint.Prettyprinter
-
 import Idris.Syntax.Pragmas
 
 import Data.Either
@@ -24,6 +19,14 @@ import Data.List1
 import Data.Nat
 import Data.String
 import Data.SortedSet
+
+import System.Clock
+import System.Directory
+
+import Libraries.Utils.Binary
+import Libraries.Utils.Path
+import Libraries.Utils.Scheme
+import Libraries.Text.PrettyPrint.Prettyprinter
 import Libraries.Data.IntMap
 import Libraries.Data.NameMap
 import Libraries.Data.NatSet
@@ -31,9 +34,6 @@ import Libraries.Data.StringMap
 import Libraries.Data.UserNameMap
 import Libraries.Data.WithDefault
 import Libraries.Text.Distance.Levenshtein
-
-import System.Clock
-import System.Directory
 
 %default covering
 
@@ -418,6 +418,11 @@ HasNames a => HasNames (List a) where
   resolved gam = traverse (resolved gam)
 
 export
+HasNames a => HasNames (SnocList a) where
+  full gam = traverse (full gam)
+  resolved gam = traverse (resolved gam)
+
+export
 HasNames a => HasNames (List1 a) where
   full gam = traverseList1 (full gam)
   resolved gam = traverseList1 (resolved gam)
@@ -600,11 +605,11 @@ mutual
 
 export
 HasNames (Env Term vars) where
-  full gam [] = pure Env.empty
-  full gam (b :: bs) = [| full gam b :: full gam bs |]
+  full gam [<] = pure Env.empty
+  full gam (bs :< b) = [| full gam bs :< full gam b |]
 
-  resolved gam [] = pure Env.empty
-  resolved gam (b :: bs) = [| resolved gam b :: resolved gam bs |]
+  resolved gam [<] = pure Env.empty
+  resolved gam (bs :< b) = [| resolved gam bs :< resolved gam b |]
 
 export
 HasNames Clause where
