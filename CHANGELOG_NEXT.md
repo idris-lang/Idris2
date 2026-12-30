@@ -181,9 +181,7 @@ should target this file (`CHANGELOG_NEXT`).
 
 ### Prelude
 
-* Add constants for NaN and infinity.
-* Add function to test for NaN.
-* Fix `min` and `max` on `Double`, so it returns NaN for any NaN argument.
+* Add constants for NaN and infinity, and `isNan` to test for NaN.
 
 #### Base
 
