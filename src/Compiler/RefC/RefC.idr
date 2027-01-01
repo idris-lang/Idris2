@@ -432,6 +432,8 @@ addReuseConstructor reuseMap sc conName conArgs consts shouldDrop actualReuseCon
         emit EmptyFC $ "if (idris2_isUnique(" ++ sc ++ ")) {"
         increaseIndentation
         emit EmptyFC $ constr ++ " = (Idris2_Constructor*)" ++ sc ++ ";"
+        -- Reuse transfers the live fields. Release the ones we discard.
+        removeVars (intersect conArgs shouldDrop)
         decreaseIndentation
         emit EmptyFC "}"
         -- Otherwise, delete and duplicate constructor variables
