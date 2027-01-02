@@ -179,6 +179,10 @@ should target this file (`CHANGELOG_NEXT`).
 
 ### Library changes
 
+#### Prelude
+
+* Release the C input buffer after `getLine` copies the line.
+
 #### Base
 
 * Added `emptyBuffer` to `Data.Buffer`
