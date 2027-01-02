@@ -469,8 +469,14 @@ compileMain mainn mfilename exec
     = do modIdent <- ctxtPathToNS mfilename
          m <- newRef MD (initMetadata (PhysicalIdrSrc modIdent))
          u <- newRef UST initUState
-         ignore $ loadMainFile mfilename
-         ignore $ compileExp (PRef replFC mainn) exec
+         res <- loadMainFile mfilename
+         case res of
+              FileLoaded _ => pure ()
+              _ => throw $ UserError $ "Error loading " ++ mfilename
+         cres <- compileExp (PRef replFC mainn) exec
+         case cres of
+              CompilationFailed => throw $ UserError "Code generation failed"
+              _ => pure ()
 
 ||| Emit captured warnings from inner scope and clear them
 ||| afterwards (to avoid emitting them in some unrelated

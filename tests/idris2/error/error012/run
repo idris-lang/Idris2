@@ -1,3 +1,4 @@
 . ../../../testutils.sh
 
-idris2 nothere.idr -o argh
+idris2_no_clean nothere.idr -o argh
+echo "exit status $?"

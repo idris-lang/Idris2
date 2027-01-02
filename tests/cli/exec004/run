@@ -1,9 +1,11 @@
 . ../../testutils.sh
 
-idris2 --exec 'printLn $ 1
+idris2_no_clean --exec 'printLn $ 1
   + 2'
+echo "exit status $?"
 
 echo "------"
 
-idris2 --exec 'printLn $ 1
+idris2_no_clean --exec 'printLn $ 1
 + 2'
+echo "exit status $?"

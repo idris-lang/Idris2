@@ -218,15 +218,21 @@ stMain cgs opts
                                 pure res
 
                post <- get PostS
+               _ <- newRef ExitCode ExitSuccess
                Continue <- catch (postOptions result post)
-                               (\err => emitError err *> pure Abort)
+                               (\err => put ExitCode (ExitFailure 1) *>
+                                         emitError err *> pure Abort)
                 | Abort => do
                     -- exit with an error code if there was an error, otherwise
                     -- just exit
                      ropts <- get ROpts
+                     exitCode <- get ExitCode
                      showTimeRecord
                      whenJust (errorLine ropts) $ \ _ =>
                        coreLift $ exitWith (ExitFailure 1)
+                     case exitCode of
+                       ExitSuccess => pure ()
+                       code => coreLift $ exitWith code
                if ide || ideSocket then
                    if not ideSocket
                     then do
