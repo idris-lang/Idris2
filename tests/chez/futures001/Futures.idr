@@ -1,59 +1,63 @@
 module Futures
 
-import Data.List
-import Data.So
 import System
+import System.Concurrency
 import System.Future
-import System.Info
 
 constant : IO ()
 constant = do
   let a = await $ fork "String"
   putStrLn a
 
--- Issue in MacOS brew chez related to clock ( https://github.com/Homebrew/homebrew-core/pull/10159 )
--- Windows seems to be really flaky with usleep
-extraSleep : (us : Int) -> So (us >= 0) => IO ()
-extraSleep us =
-  if (os == "darwin" || isWindows)
-    then sleep (us `div` 10000)
-    else usleep us
+-- A missing signal should fail the test instead of hanging the suite.
+waitFor : Channel () -> IO ()
+waitFor ch = do
+  Just () <- channelGetWithTimeout ch 10000
+    | Nothing => die "Timed out waiting for a future"
+  pure ()
 
-partial
-futureHelloWorld : (Int, String) -> IO (Future Unit)
-futureHelloWorld (us, n) with (choose (us >= 0))
-  futureHelloWorld (us, n) | Left p = forkIO $ do
-    extraSleep us
-    putStrLn $ "Hello " ++ n ++ "!"
-
-partial
-simpleIO : IO (List Unit)
+simpleIO : IO ()
 simpleIO = do
-  futures <- sequence $ futureHelloWorld <$> [(30000, "World"), (10000, "Bar"), (0, "Foo"), (20000, "Idris")]
-  let awaited = await <$> futures
-  pure awaited
+  -- Start every worker before releasing any of them.
+  workers <- for ["Foo", "Bar", "Idris", "World"] $ \name => do
+    start <- makeChannel
+    worker <- forkIO $ do
+      waitFor start
+      pure $ "Hello " ++ name ++ "!"
+    pure (start, worker)
+  for_ workers $ \(start, _) => channelPut start ()
+  -- Print in list order, regardless of which worker finished first.
+  for_ workers $ \(_, worker) => putStrLn (await worker)
 
 nonbind : IO (Future ())
 nonbind = forkIO $ putStrLn "This shouldn't print"
 
 erasureAndNonbindTest : IO ()
 erasureAndNonbindTest = do
+  first <- makeChannel
+  done <- makeChannel
   _ <- forkIO $ do
     putStrLn "This line is printed"
+    channelPut first ()
   notUsed <- forkIO $ do
-    extraSleep 10000
+    waitFor first
     putStrLn "This line is also printed"
+    channelPut done ()
   let _ = nonbind
   let n = nonbind
-  extraSleep 20000 -- Even if not explicitly awaited, we should let threads finish before exiting
+  -- Both workers must run even though neither future is awaited.
+  waitFor done
 
 map : IO ()
 map = do
+  first <- makeChannel
   future1 <- forkIO $ do
-    extraSleep 10000
+    waitFor first
     putStrLn "#2"
-  let future3 = map (const "#3") future1
+    pure 2
+  let future3 = map (\n => "#" ++ show (S n)) future1
   future2 <- forkIO $ do
     putStrLn "#1"
+    channelPut first ()
   pure $ await future2
   putStrLn (await future3)
