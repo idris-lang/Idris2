@@ -1133,7 +1133,8 @@ initDefs
            , defsStack = [<]
            }
 
--- Reset the context, except for the options
+-- Reset the context, except for the options that no source file sets. What a
+-- module is must not depend on what the same process built before it.
 export
 clearCtxt : {auto c : Ref Ctxt Defs} ->
             Core ()
@@ -1145,7 +1146,7 @@ clearCtxt
     resetElab : Options -> Options
     resetElab opts =
       let tot = totalReq (session opts) in
-      { elabDirectives := { totality := tot } defaultElab } opts
+      { elabDirectives := { totality := tot } defaultElab } (clearNames opts)
 
 export
 getFieldNames : Context -> Namespace -> List Name
