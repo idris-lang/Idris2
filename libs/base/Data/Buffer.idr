@@ -375,15 +375,21 @@ setString : HasIO io => Buffer -> (offset : Int) -> (val : String) -> io ()
 setString buf offset val
     = primIO (prim__setString buf offset val)
 
+-- The backend returns a managed string directly. A single-field wrapper
+-- keeps RefC from treating the result as a C string to copy again.
+data BufferString = MkBufferString String
+
 %foreign "scheme:blodwen-buffer-getstring"
-         "RefC:getBufferString"
+         "RefC:idris2_getBufferString"
          "node:lambda:(buf,offset,len)=>buf.slice(offset, offset+len).toString('utf-8')"
-prim__getString : Buffer -> (offset : Int) -> (len : Int) -> PrimIO String
+prim__getString : Buffer -> (offset : Int) -> (len : Int) -> PrimIO BufferString
 
 export %inline
 getString : HasIO io => Buffer -> (offset : Int) -> (len : Int) -> io String
 getString buf offset len
-    = primIO (prim__getString buf offset len)
+    = liftIO $ do
+        MkBufferString s <- fromPrim (prim__getString buf offset len)
+        pure s
 
 ||| Use `bufferData'` instead, as its value is correctly limited.
 %deprecate

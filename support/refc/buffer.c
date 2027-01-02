@@ -1,4 +1,5 @@
 #include "buffer.h"
+#include "memoryManagement.h"
 #include "refc_util.h"
 #include <string.h>
 #include <sys/stat.h>
@@ -89,4 +90,18 @@ char *getBufferString(void *buffer, int loc, int len) {
   strncpy(rs, s, len);
   rs[len] = '\0';
   return rs;
+}
+
+// Return the managed value directly, including the shared empty string.
+void *idris2_getBufferString(void *buffer, int loc, int len) {
+  Buffer *b = buffer;
+  assert_valid_range(b, loc, len);
+  const char *start = b->data + loc;
+  const char *end = memchr(start, '\0', len);
+  size_t size = end ? (size_t)(end - start) : (size_t)len;
+  Idris2_String *result = idris2_mkEmptyString(size + 1);
+  if (size > 0) {
+    memcpy(result->str, start, size);
+  }
+  return result;
 }
