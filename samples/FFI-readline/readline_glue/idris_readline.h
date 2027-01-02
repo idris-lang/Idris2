@@ -1,8 +1,13 @@
 #pragma once
 
-void idrisrl_setCompletion(rl_completion_func_t* fn);
+#include <stdio.h> // Readline requires FILE.
 
-char* getString(void* str);
-void* mkString(char* str);
-void* nullString();
-int isNullString(void* str);
+#include <readline/readline.h>
+
+void idrisrl_setCompletion(rl_compentry_func_t *fn);
+void *copyCompletion(char *text);
+
+char *getString(void *str);
+void *mkString(char *str);
+void *nullString();
+int isNullString(void *str);
