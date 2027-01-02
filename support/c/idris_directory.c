@@ -11,10 +11,15 @@
 #include "idris_util.h"
 
 char *idris2_currentDirectory() {
-  char *cwd = malloc(1024); // probably ought to deal with the unlikely event of
-                            // this being too small
+  char *cwd = malloc(1024);
   IDRIS2_VERIFY(cwd, "malloc failed");
-  return getcwd(cwd, 1024); // Freed by RTS
+  if (getcwd(cwd, 1024) == NULL) {
+    int err = errno;
+    free(cwd);
+    errno = err;
+    return NULL;
+  }
+  return cwd; // The caller frees the buffer after copying the path.
 }
 
 int idris2_changeDir(char *dir) { return chdir(dir); }
