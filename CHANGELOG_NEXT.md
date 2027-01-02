@@ -167,6 +167,7 @@ should target this file (`CHANGELOG_NEXT`).
 * Fix missing FFI of Data.Buffer.
 * A top-level definition without arguments is evaluated at its first use and
   the result is kept, instead of being evaluated again at every use (#3829).
+* Fix truncation when matching `Int64` and `Bits64` literals.
 
 #### Chez Backend
 
