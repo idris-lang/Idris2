@@ -254,10 +254,16 @@ Handling ``String`` leads to some complications, for a number of reasons:
 
 So, when passing ``String`` to and from C, remember the following:
 
-* A ``char*`` returned by a C function will be copied to the Idris heap, and
-  the Idris run time immediately calls ``free`` with the returned ``char*``.
-* If a ``char*`` might be ``NULL`` in ``C``, use ``Ptr String`` rather than
-  ``String``.
+* A result declared as ``String`` must point to a non-null, null-terminated
+  string. Idris copies the contents and leaves the original pointer alone.
+  This works for borrowed strings that remain valid during the copy.
+* Use ``Ptr String`` if the result can be ``NULL`` or if the caller owns the
+  allocation. Check for ``NULL`` before copying. For example, ``getenv``
+  can return ``NULL`` and any string it returns belongs to the environment.
+  Never free that string.
+* If the caller owns the result, copy the string first, then release the
+  original pointer exactly once using the C library's deallocator. Use
+  ``System.FFI.free`` only for memory that can be released with C's ``free``.
 
 When using ``Ptr String``, the value will be passed as a ``void*``, and
 therefore not accessible directly by Idris code. This is to protect against
