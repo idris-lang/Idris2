@@ -192,14 +192,20 @@ treeDelete (S (S n)) k (Branch3 t1 k1 t2 k2 t3) =
       Left t3' => Left (Branch3 t1 k1 t2 k2 t3')
       Right t3' => Left (merge3 t1 k1 t2 k2 t3')
 
+-- The folds recurse on the subtrees only, so their stack is as deep as the tree is high.
+-- `treeFoldr f z t` is `foldr f z (treeToList t)`, and `treeFoldl` likewise.
+treeFoldr : ((x : k ** v x) -> acc -> acc) -> acc -> Tree n k v o -> acc
+treeFoldr f z (Leaf k v) = f (k ** v) z
+treeFoldr f z (Branch2 t1 _ t2) = treeFoldr f (treeFoldr f z t2) t1
+treeFoldr f z (Branch3 t1 _ t2 _ t3) = treeFoldr f (treeFoldr f (treeFoldr f z t3) t2) t1
+
+treeFoldl : (acc -> (x : k ** v x) -> acc) -> acc -> Tree n k v o -> acc
+treeFoldl f z (Leaf k v) = f z (k ** v)
+treeFoldl f z (Branch2 t1 _ t2) = treeFoldl f (treeFoldl f z t1) t2
+treeFoldl f z (Branch3 t1 _ t2 _ t3) = treeFoldl f (treeFoldl f (treeFoldl f z t1) t2) t3
+
 treeToList : Tree n k v o -> List (x : k ** v x)
-treeToList = treeToList' (:: [])
-  where
-    -- explicit quantification to avoid conflation with {n} from treeToList
-    treeToList' : {0 n : Nat} -> ((x : k ** v x) -> List (x : k ** v x)) -> Tree n k v o -> List (x : k ** v x)
-    treeToList' cont (Leaf k v) = cont (k ** v)
-    treeToList' cont (Branch2 t1 _ t2) = treeToList' (:: treeToList' cont t2) t1
-    treeToList' cont (Branch3 t1 _ t2 _ t3) = treeToList' (:: treeToList' (:: treeToList' cont t3) t2) t1
+treeToList = treeFoldr (::) []
 
 ----------------------
 --- User interface ---
@@ -321,7 +327,8 @@ kvList = toList
 ||| Gets the keys of the map.
 export
 keys : SortedDMap k v -> List k
-keys = map fst . kvList
+keys Empty = []
+keys (M _ t) = treeFoldr (\kv, ks => fst kv :: ks) [] t
 
 export
 values : SortedDMap k v -> List (x : k ** v x)
@@ -355,11 +362,13 @@ map f (M _ t) = M _ $ treeMap f t
 
 export
 foldl : (acc -> (x : k ** v x) -> acc) -> acc -> SortedDMap k v -> acc
-foldl f i = foldl f i . values
+foldl f i Empty = i
+foldl f i (M _ t) = treeFoldl f i t
 
 export
 foldr : ((x : k ** v x) -> acc -> acc) -> acc -> SortedDMap k v -> acc
-foldr f i = foldr f i . values
+foldr f i Empty = i
+foldr f i (M _ t) = treeFoldr f i t
 
 export
 foldlM : Monad m => (acc -> (x : k ** v x) -> m acc) -> acc -> SortedDMap k v -> m acc
