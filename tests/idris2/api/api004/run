@@ -1,0 +1,6 @@
+#!/bin/sh
+# shellcheck source-path=SCRIPTDIR
+. ../../../testutils.sh
+
+idris2_no_clean -p idris2 --exec main Main.idr >output &&
+	diff -u expected output

@@ -409,6 +409,27 @@ export
 (/>) : (left : Path) -> (right : String) -> Path
 (/>) left right = append' left (parse right)
 
+||| Whether the text is a path that `parse` splits at every separator and
+||| `show` puts back unchanged: a list of names between single separators, with
+||| at most a leading root and no trailing separator. Names of dots or spaces
+||| alone, such as "." and "..", do not count, and neither does any character
+||| with a meaning on Windows.
+|||
+||| Joining and cleaning such paths needs no parser.
+export
+isPlainPath : String -> Bool
+isPlainPath str = not isWindows && case unpack str of
+    '/' :: cs => go False cs
+    cs => go False cs
+  where
+    ||| `named` tells if the current name has a character other than a dot or
+    ||| a space.
+    go : (named : Bool) -> List Char -> Bool
+    go named [] = named
+    go named ('/' :: cs) = named && go False cs
+    go named (c :: cs) = c /= '\\' && c /= ':' && c /= '?'
+                      && go (named || (c /= '.' && not (isSpace c))) cs
+
 ||| Appends the right path to the left path.
 |||
 ||| If the path on the right is absolute, it replaces the left path.
@@ -424,7 +445,10 @@ export
 ||| ```
 export
 (</>) : (left : String) -> (right : String) -> String
-(</>) left right = show $ parse left /> right
+(</>) left right =
+  if isPlainPath left && not (isPrefixOf "/" right) && isPlainPath right
+     then left ++ "/" ++ right
+     else show $ parse left /> right
 
 
 ||| Joins path components into one.

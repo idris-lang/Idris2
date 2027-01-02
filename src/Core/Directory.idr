@@ -37,11 +37,17 @@ pkgLocalDirectory =
 ------------------------------------------------------------------------
 -- TTC directories
 
+ttcBuildRoot : Dirs -> String
+ttcBuildRoot d = build_dir d </> "ttc"
+
+extraSearchRoots : Dirs -> List String
+extraSearchRoots d = extra_dirs d ++ package_dirs d
+
 export
 ttcBuildDirectory : {auto c : Ref Ctxt Defs} -> Core String
 ttcBuildDirectory =
   do d <- getDirs
-     pure (build_dir d </> "ttc" </> show ttcVersion)
+     pure (ttcBuildRoot d </> show ttcVersion)
 
 export
 libInstallDirectory : {auto c : Ref Ctxt Defs} -> String -> Core String
@@ -63,7 +69,7 @@ export
 extraSearchDirectories : {auto c : Ref Ctxt Defs} -> Core (List String)
 extraSearchDirectories =
   do d <- getDirs
-     pure (map (</> show ttcVersion) (extra_dirs d ++ package_dirs d))
+     pure (map (</> show ttcVersion) (extraSearchRoots d))
 
 ------------------------------------------------------------------------
 
@@ -115,7 +121,9 @@ collapseSpecialDirs [<] = [<]
 
 ||| Given a path, removes trailing separators and current directory identifiers, '.'.
 cleanPath : String -> String
-cleanPath = show . the (Path -> Path) { hasTrailSep := False, body $= cast . collapseSpecialDirs . cast } . parse
+cleanPath path =
+  if isPlainPath path then path
+     else show $ the (Path -> Path) { hasTrailSep := False, body $= cast . collapseSpecialDirs . cast } $ parse path
 
 ||| Return the basename and extension used *if* given filename is a valid idris filename.
 |||
@@ -193,13 +201,20 @@ export
 nsToPath : {auto c : Ref Ctxt Defs} ->
            FC -> ModuleIdent -> Core (Either Error String)
 nsToPath loc ns
-    = do bdir <- ttcBuildDirectory
-         ttcs <- extraSearchDirectories
-         let fnameBase = ModuleIdent.toPath ns
-         let fs = map (\p => cleanPath $ p </> fnameBase <.> "ttc") (bdir :: ttcs)
-         Just f <- firstAvailable fs
+    = do d <- getDirs
+         -- All candidates share the version directory and module filename.
+         let fname = show ttcVersion </> (ModuleIdent.toPath ns <.> "ttc")
+         Just f <- search fname (ttcBuildRoot d :: extraSearchRoots d)
             | Nothing => pure (Left (ModuleNotFound loc ns))
          pure (Right f)
+  where
+    -- There can be many directories, so only name the files that are tried.
+    search : String -> List String -> Core (Maybe String)
+    search fname [] = pure Nothing
+    search fname (p :: ps)
+        = do Just f <- firstAvailable [cleanPath $ p </> fname]
+                 | Nothing => search fname ps
+             pure (Just f)
 
 -- Given a namespace, return the path to the source module relative
 -- to the working directory, if the module exists.

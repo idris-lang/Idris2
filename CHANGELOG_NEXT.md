@@ -133,6 +133,7 @@ should target this file (`CHANGELOG_NEXT`).
   conversion, and required `force`/`delay` wrappers are now inserted or removed
   automatically when converting between them (#3938).
 * Fix: Exit non-zero when post-session code generation or the build fails
+* Join plain paths without a parser when looking up imports
 
 ### Building/Packaging changes
 
