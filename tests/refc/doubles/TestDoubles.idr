@@ -3,6 +3,11 @@ module TestDoubles
 put : Double -> IO ()
 put = putStrLn . show
 
+-- Keep the conversion in the generated C.
+%noinline
+asInt8 : Double -> Int8
+asInt8 x = cast x
+
 main : IO ()
 main = do
     put $ exp 1
@@ -20,3 +25,6 @@ main = do
     put $ floor 1.5
     put $ ceiling 1.5
     put $ negate  (-1.5)
+
+    printLn (asInt8 65.5)
+    printLn (asInt8 (-12.75))
