@@ -39,10 +39,13 @@ export
 fromList : Ord k => List k -> SortedSet k
 fromList l = SetWrapper (Data.SortedMap.fromList (map (\i => (i, ())) l))
 
+toDMap : SortedSet k -> SortedDMap k (const ())
+toDMap (SetWrapper m) = cast m
+
 export
 Foldable SortedSet where
-  foldr f z = foldr f z . toList
-  foldl f z = foldl f z . toList
+  foldr f z = foldr (\kv, acc => f (fst kv) acc) z . toDMap
+  foldl f z = foldl (\acc, kv => f acc (fst kv)) z . toDMap
 
   null (SetWrapper m) = null m
 

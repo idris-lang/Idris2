@@ -109,7 +109,7 @@ fromListWith f = flip (insertFromWith f) empty
 
 export
 toList : SortedMap k v -> List (k, v)
-toList = map unDPair . kvList . unM
+toList = foldr (\kv, kvs => unDPair kv :: kvs) [] . unM
 
 ||| Returns a list of key-value pairs stored in this map
 public export %inline
@@ -119,12 +119,12 @@ kvList = toList
 ||| Gets the keys of the map.
 export
 keys : SortedMap k v -> List k
-keys = map fst . kvList
+keys = keys . unM
 
 ||| Gets the values of the map. Could contain duplicates.
 export
 values : SortedMap k v -> List v
-values = map snd . kvList
+values = foldr (\kv, vs => snd kv :: vs) [] . unM
 
 export
 implementation Functor (SortedMap k) where
@@ -132,8 +132,8 @@ implementation Functor (SortedMap k) where
 
 export
 implementation Foldable (SortedMap k) where
-  foldr f z = foldr f z . values
-  foldl f z = foldl f z . values
+  foldr f z = foldr (\kv, acc => f (snd kv) acc) z . unM
+  foldl f z = foldl (\acc, kv => f acc (snd kv)) z . unM
 
   null = null . unM
 
