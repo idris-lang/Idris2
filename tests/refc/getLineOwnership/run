@@ -1,0 +1,7 @@
+. ../../testutils.sh
+
+idris2 -o check Main.idr
+if [ -n "$VALGRIND" ]; then
+    VALGRIND="$VALGRIND --errors-for-leak-kinds=definite --error-exitcode=1"
+fi
+printf 'first\n\nlast' | $VALGRIND ./build/exec/check || echo "runtime check failed"

@@ -135,6 +135,8 @@ knownForeign = fromList
     [ (NS_UN ioNS "prim__putChar", (2 ** prim_putChar))
     , (NS_UN ioNS "prim__getChar", (1 ** prim_getChar))
     , (NS_UN ioNS "prim__getStr", (1 ** prim_getStr))
+    , (NS_UN ioNS "prim__copyLine", (2 ** prim_copyLine))
+    , (NS_UN ioNS "prim__freeLine", (2 ** prim_freeLine))
     , (NS_UN ioNS "prim__putStr", (2 ** prim_putStr))
     ]
   where
@@ -156,6 +158,15 @@ knownForeign = fromList
     prim_getStr : Ref State InterpState => Stack -> Vect 1 Object -> Core Object
     prim_getStr stk [w] = world stk w *> (ioRes . Const . Str <$> coreLift getLine)
     prim_getStr stk as = argError stk as
+
+    -- The interpreter already holds a managed String from getLine.
+    prim_copyLine : Ref State InterpState => Stack -> Vect 2 Object -> Core Object
+    prim_copyLine stk [s@(Const (Str _)), w] = ioRes s <$ world stk w
+    prim_copyLine stk as = argError stk as
+
+    prim_freeLine : Ref State InterpState => Stack -> Vect 2 Object -> Core Object
+    prim_freeLine stk [Const (Str _), w] = ioRes unit <$ world stk w
+    prim_freeLine stk as = argError stk as
 
     prim_putStr : Ref State InterpState => Stack -> Vect 2 Object -> Core Object
     prim_putStr stk [Const (Str s), w] = world stk w *> (ioRes unit <$ coreLift_ (putStr s))
