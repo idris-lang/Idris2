@@ -65,3 +65,4 @@ uint64_t getBufferUIntLE(void *buffer, int loc, size_t len);
 #define getBufferInt64LE(b, l) ((int64_t)getBufferUIntLE(b, l, 8))
 double getBufferDouble(void *buffer, int loc);
 char *getBufferString(void *buffer, int loc, int len);
+void *idris2_getBufferString(void *buffer, int loc, int len);

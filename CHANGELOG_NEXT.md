@@ -147,6 +147,7 @@ should target this file (`CHANGELOG_NEXT`).
 
 #### RefC Backend
 
+* Avoid leaking a temporary C string in `Data.Buffer.getString`.
 * Fixed an issue to do with `alligned_alloc` not existing on older MacOS
   versions, causing builds targeting PowerPC to fail (#3662).  For these
   systems, the compiler will now use `posix_memalign`.
