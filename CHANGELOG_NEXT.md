@@ -135,6 +135,8 @@ should target this file (`CHANGELOG_NEXT`).
 
 ### Building/Packaging changes
 
+* Rebuild a module when the incremental object named in its TTC file
+  has been removed.
 * Fix parsing of capitalised package names containing hyphens.
 * Change `flake.nix` to point at `idris-community/idris2-mode` as the URL for
   `inputs.idris-emacs-src` (from the user fork `redfish64/idris2-mode`).
