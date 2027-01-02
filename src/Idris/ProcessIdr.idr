@@ -39,10 +39,13 @@ import Data.String
 
 import System.File
 
+import Libraries.Utils.Path
+
 %default covering
 
 -- If we're on an incremental codegen, check to see if the ttc was
--- built with incremental.
+-- built with incremental, and that the object file it names (relative to
+-- the ttc build directory, "" if the module has no code) is still there.
 export
 missingIncremental : {auto c : Ref Ctxt Defs} ->
                    String -> Core Bool
@@ -51,7 +54,12 @@ missingIncremental ttcFile
               if s.codegen `elem` s.incrementalCGs
                 then do
                   incData <- readIncData ttcFile
-                  pure $ isNothing $ lookup s.codegen incData
+                  case lookup s.codegen incData of
+                       Nothing => pure True
+                       Just ("", _) => pure False
+                       Just (obj, _) =>
+                         do bdir <- ttcBuildDirectory
+                            not <$> coreLift (exists (bdir </> obj))
                 else
                   pure False)
           (\error => pure False)
