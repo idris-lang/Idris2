@@ -400,8 +400,16 @@ data GroupMatch : ConType -> List Pat -> Group todo vars -> Type where
      DelayMatch : GroupMatch CDelay []
                     (DelayGroup {tyarg} {valarg} (MkPatClause pvs pats pid rhs :: rest))
      ConstMatch : GroupMatch (CConst c) []
-                    (ConstGroup c (MkPatClause pvs pats pid rhs :: rest))
+                    (ConstGroup c' (MkPatClause pvs pats pid rhs :: rest))
      NoMatch : GroupMatch ct ps g
+
+||| Grouping only needs to know whether the patterns match the same values.
+||| A Double comparison cannot supply an equality proof. Keep the two signs
+||| of zero separate since Chez distinguishes them. Their reciprocals are
+||| opposite infinities.
+sameConstant : Constant -> Constant -> Bool
+sameConstant (Db x) (Db y) = x == y && (x /= 0.0 || 1.0 / x == 1.0 / y)
+sameConstant c c' = isJust (constantEq c c')
 
 checkGroupMatch : (c : ConType) -> (ps : List Pat) -> (g : Group todo vars) ->
                   GroupMatch c ps g
@@ -415,9 +423,7 @@ checkGroupMatch (CName x tag) ps _ = NoMatch
 checkGroupMatch CDelay [] (DelayGroup (MkPatClause pvs pats pid rhs :: rest))
     = DelayMatch
 checkGroupMatch (CConst c) [] (ConstGroup c' (MkPatClause pvs pats pid rhs :: rest))
-    = case constantEq c c' of
-           Nothing => NoMatch
-           Just Refl => ConstMatch
+    = if sameConstant c c' then ConstMatch else NoMatch
 checkGroupMatch _ _ _ = NoMatch
 
 data PName : Type where
@@ -591,9 +597,9 @@ groupCons fc fn pvars (x :: xs) {isCons = p :: ps}
           = pure [ConstGroup c [MkPatClause pvars pats pid rhs]]
     addConstG c pats pid rhs (g :: gs) with (checkGroupMatch (CConst c) [] g)
       addConstG c pats pid rhs
-              (ConstGroup c (MkPatClause pvars ps tid tm :: rest) :: gs) | ConstMatch
+              (ConstGroup c' (MkPatClause pvars ps tid tm :: rest) :: gs) | ConstMatch
         = do let newclause = MkPatClause pvars pats pid rhs
-             pure $ ConstGroup c (MkPatClause pvars ps tid tm :: rest ++ [newclause]) :: gs
+             pure $ ConstGroup c' (MkPatClause pvars ps tid tm :: rest ++ [newclause]) :: gs
       addConstG c pats pid rhs (g :: gs) | NoMatch
         = (g ::) <$> addConstG c pats pid rhs gs
 
