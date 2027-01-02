@@ -1,6 +1,6 @@
 . ../../testutils.sh
 
 idris2 -o main Main.idr
-awk -v RS= '/Value \*Main_dupargs/' build/exec/main.c
-awk -v RS= '/Value \*Main_last/' build/exec/main.c
-awk -v RS= '/Value \*Main_main/' build/exec/main.c
+awk -v RS= '/Value \*N1_Main_Udupargs/' build/exec/main.c
+awk -v RS= '/Value \*N1_Main_Ulast/' build/exec/main.c
+awk -v RS= '/Value \*N1_Main_[UM]main/' build/exec/main.c

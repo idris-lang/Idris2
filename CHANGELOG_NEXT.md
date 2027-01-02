@@ -146,6 +146,9 @@ should target this file (`CHANGELOG_NEXT`).
 
 ### Backend changes
 
+* Fixed distinct Idris names such as `Bar.baz` and `Bar_baz`
+  generating the same identifier in JavaScript and RefC.
+
 #### RefC Backend
 
 * Fixed an issue to do with `alligned_alloc` not existing on older MacOS
