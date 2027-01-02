@@ -7,10 +7,11 @@ for folder in ./depends/*; do
   mkdir -p "${folder}/${TTC_VERSION}"
 done
 
-TEST_FOLDER_PREFIX="$(cd ../../../.. && pwd | windows_path_tweaks | sed "s#/d#D:#g")"
+TEST_FOLDER_PREFIX="$(printf '%s\n' "${test_dir%/tests/idris2/pkg/*}" | windows_path_tweaks)"
+TEST_FOLDER_PATTERN="$(sed_literal "$TEST_FOLDER_PREFIX")"
 
 fix_path() {
-  windows_path_tweaks | sed "s#$TEST_FOLDER_PREFIX#[...]#g"
+  windows_path_tweaks | sed "s/^  $TEST_FOLDER_PATTERN\//  [...]\//"
 }
 
 idris2 --build test1.ipkg 2>&1 | fix_path | clean_version
