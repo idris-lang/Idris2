@@ -1,0 +1,3 @@
+. ../../testutils.sh
+idris2 -o test Main.idr
+$VALGRIND ./build/exec/test | safesort
