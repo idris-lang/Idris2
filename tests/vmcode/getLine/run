@@ -1,0 +1,3 @@
+. ../../testutils.sh
+
+printf 'hello\n' | run Main.idr --cg vmcode-interp
