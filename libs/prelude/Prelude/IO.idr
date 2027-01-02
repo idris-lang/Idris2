@@ -85,7 +85,7 @@ prim__putChar : Char -> (1 x : %World) -> IORes ()
 
 %foreign "C:idris2_getStr, libidris2_support, idris_support.h"
          "node:support:getStr,support_system_file"
-prim__getStr : PrimIO String
+prim__getStr : PrimIO (Ptr String)
 
 %foreign "C:idris2_putStr, libidris2_support, idris_support.h"
          "node:lambda:x=>process.stdout.write(x)"
@@ -102,10 +102,23 @@ export
 %inline putStrLn : HasIO io => String -> io ()
 putStrLn str = putStr (prim__strAppend str "\n")
 
+-- Keep the copy sequenced before the release, even when getLine is inlined.
+%foreign "C:idris2_getString, libidris2_support, idris_support.h"
+         "javascript:lambda:x=>x"
+prim__copyLine : Ptr String -> PrimIO String
+
+%foreign "C:idris2_free, libidris2_support, idris_memory.h"
+         "javascript:lambda:()=>undefined"
+prim__freeLine : Ptr String -> PrimIO ()
+
 ||| Read one line of input from stdin, without the trailing newline.
 %inline export
 getLine : HasIO io => io String
-getLine = primIO prim__getStr
+getLine = liftIO $ do
+  line <- primIO prim__getStr
+  str <- primIO (prim__copyLine line)
+  primIO (prim__freeLine line)
+  pure str
 
 ||| Write one single-byte character to stdout.
 %inline export
