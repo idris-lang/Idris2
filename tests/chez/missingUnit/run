@@ -1,0 +1,11 @@
+. ../../testutils.sh
+
+idris2_no_clean --build sample.ipkg >/dev/null
+echo "initial $?"
+./build/exec/sample
+rm build/ttc/*/Lib.so || exit 1
+idris2_no_clean --build sample.ipkg >/dev/null
+echo "rebuild $?"
+test -f build/ttc/*/Lib.so || exit 1
+echo 'unit restored'
+./build/exec/sample
