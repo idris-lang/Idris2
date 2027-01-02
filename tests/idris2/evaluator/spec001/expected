@@ -11,9 +11,12 @@ LOG specialise:5: New RHS: (Prelude.Types.plus {_pe:1}[0] (Prelude.Types.plus {_
 LOG specialise:5: Already specialised _PE.PE_smult_1
 /* Main.main : IO () */
 function Main_main($0) {
- const $1 = Prelude_IO_prim__getStr($0);
- const $4 = Prelude_Types_prim__integerToNat(_bigIntOfString($1));
- return Prelude_IO_prim__putStr((Prelude_Show_show_Show_Nat(($4+($4+$4)))+'\n'), $0);
+ const $2 = Prelude_IO_prim__getStr($0);
+ const $5 = Prelude_IO_prim__copyLine($2, $0);
+ const $9 = Prelude_IO_prim__freeLine($2, $0);
+ const $1 = $5;
+ const $d = Prelude_Types_prim__integerToNat(_bigIntOfString($1));
+ return Prelude_IO_prim__putStr((Prelude_Show_show_Show_Nat(($d+($d+$d)))+'\n'), $0);
 }
 1/1: Building Desc (Desc.idr)
 LOG specialise.declare:5: Specialising Desc.fold ($resolved1) -> _PE.PE_fold_1 by (0, Dynamic), (1, Static (Desc.Sum Desc.Stop (Desc.Prod Desc.Rec Desc.Rec))), (2, Dynamic)
