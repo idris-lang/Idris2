@@ -181,6 +181,9 @@ should target this file (`CHANGELOG_NEXT`).
 
 #### Base
 
+* Implement `foldl` and `foldr` directly on the trees in `SortedMap`, `SortedDMap`
+  and `SortedSet`. This fixes a stack overflow on Node for large collections.
+
 * Added `emptyBuffer` to `Data.Buffer`
 * Added `rtrim` to `Data.String`.
 * Added `decToMaybe`, `maybeCong` and `maybeCong2` to `Data.Maybe`.
