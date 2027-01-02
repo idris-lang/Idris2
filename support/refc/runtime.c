@@ -143,7 +143,7 @@ Idris2_Value *idris2_trampoline(Idris2_Value *it) {
     if (idris2_isUnique(clos))
       free(clos);
     else
-      --clos->header.refCounter;
+      idris2_removeReference((Idris2_Value *)clos);
   }
   return it;
 }
@@ -168,7 +168,7 @@ Idris2_Value *idris2_tailcall_apply_closure(Idris2_Value *_clos,
   if (idris2_isUnique(clos)) {
     free(clos);
   } else {
-    --clos->header.refCounter;
+    idris2_removeReference((Idris2_Value *)clos);
   }
 
   return (Idris2_Value *)newclos;

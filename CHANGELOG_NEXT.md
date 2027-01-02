@@ -158,6 +158,8 @@ should target this file (`CHANGELOG_NEXT`).
   defined (common in Emscripten).
 * Fix missing support for sized, signed integers in FFI.
 * Fix headers for numeric negation.
+* Fixed a use after free when a closure with more than 65535 references is
+  applied (#3985).
 * Prefix RefC Idris values with `Idris2_` to prevent name collisions with third
   partly libraries.
 * Fixed casts from `String` failing to compile
