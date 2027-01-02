@@ -1,0 +1,9 @@
+main starts
+viaPartial:
+  [eval viaPartial]
+7
+7
+streams:
+[1, 1, 1]
+[0, 1, 0, 1]
+done

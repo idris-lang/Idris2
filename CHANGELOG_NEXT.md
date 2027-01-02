@@ -146,6 +146,22 @@ should target this file (`CHANGELOG_NEXT`).
 
 ### Backend changes
 
+#### Chez and Racket Backends
+
+* A top-level `Lazy` definition is an ordinary delayed value that keeps its
+  result. Passing one on unforced no longer crashes (Racket, incremental
+  compilation, and Chez with `lazy=weakMemo`).
+* A top-level definition without arguments that was evaluated again at every
+  use (one that is recursive or can reach a crash, and every one under
+  incremental compilation) is evaluated at its first use and the result is
+  kept. Threads that use it for the first time together wait for one
+  evaluation and share the result.
+* A top-level definition without arguments is no longer evaluated when the
+  program starts, unless it is already a value (constructors, functions and
+  literals). It is evaluated at its first use and the result is kept. Before,
+  an unused definition that was costly, crashed or did not terminate cost
+  time, crashed or hung the program.
+
 #### RefC Backend
 
 * Fixed an issue to do with `alligned_alloc` not existing on older MacOS
@@ -177,6 +193,12 @@ should target this file (`CHANGELOG_NEXT`).
   garbage collection that would stall it while another thread is blocked in a
   foreign call such as `usleep`. The `chez/channels009` test, turned off
   because it blocked the Windows CI, is enabled again.
+
+#### Gambit Backend
+
+* Definitions are emitted in dependency order, as on Chez and Racket. A
+  top-level constant that used a constant printed after it stopped the
+  program when it started.
 
 ### Library changes
 
