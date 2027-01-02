@@ -13,7 +13,7 @@ of ``String``.
 
 You can find the example in full in the Idris 2 source repository,
 in `samples/FFI-readline
-<https://github.com/edwinb/Idris2/tree/master/samples/FFI-readline>`_. As a
+<https://github.com/idris-lang/Idris2/tree/main/samples/FFI-readline>`_. As a
 minimal example, this can be used as a starting point for other C library
 bindings.
 
@@ -70,7 +70,7 @@ Then, we can write an ``IO`` wrapper:
 .. code-block:: idris
 
     readline : String -> IO String
-    readline prompt = primIO $ readline prompt
+    readline prompt = primIO $ prim__readline prompt
 
 Unfortunately, this isn't quite good enough! The C ``readline`` function
 returns a ``NULL`` string if there is no input due to encountering an
@@ -93,7 +93,7 @@ corresponding header ``idris_readline.h``. In ``idris_readline.h`` we have:
 
 ::
 
-    int isNullString(void* str); // return 0 if a string in NULL, non zero otherwise
+    int isNullString(void* str); // return nonzero for NULL
     char* getString(void* str); // turn a non-NULL Ptr String into a String (assuming not NULL)
     void* mkString(char* str); // turn a String into a Ptr String
     void* nullString(); // create a new NULL String
@@ -118,10 +118,14 @@ Correspondingly, in ``idris_readline.c``:
         return NULL;
     }
 
-Now, we can use ``prim__readline`` as follows, with a safe API, checking
-whether the result it returns is ``NULL`` or a concrete ``String``:
+The caller owns each non-null line returned by ``readline``. Import
+``System.FFI`` at the top of the module for ``free``. Give the copy a
+``PrimIO`` result so it runs before we release the original pointer.
 
 .. code-block:: idris
+
+    %foreign (rlib "getString")
+    prim__copyLine : Ptr String -> PrimIO String
 
     %foreign (rlib "isNullString")
     prim__isNullString : Ptr String -> Int
@@ -136,7 +140,9 @@ whether the result it returns is ``NULL`` or a concrete ``String``:
         = do mstr <- primIO $ prim__readline s
              if isNullString mstr
                 then pure $ Nothing
-                else pure $ Just (getString mstr)
+                else do line <- primIO $ prim__copyLine mstr
+                        free (prim__forgetPtr mstr)
+                        pure (Just line)
 
 We'll need ``nullString`` and ``mkString`` later, for dealing with completions.
 
@@ -216,6 +222,12 @@ the Readline library expects ``NULL`` when there are no more completions:
 
 .. code-block:: idris
 
+    %foreign (rlib "nullString")
+    nullString : Ptr String
+
+    %foreign (rlib "mkString")
+    mkString : String -> Ptr String
+
     %foreign (rlib "idrisrl_setCompletion")
     prim__setCompletion : (String -> Int -> PrimIO (Ptr String)) -> PrimIO ()
 
@@ -225,7 +237,7 @@ the Readline library expects ``NULL`` when there are no more completions:
         = primIO $ prim__setCompletion $ \s, i => toPrim $
               do mstr <- fn s i
                  case mstr of
-                      Nothing => pure nullString // need to return a Ptr String to readline!
+                      Nothing => pure nullString
                       Just str => pure (mkString str)
 
 So, we turn ``Nothing`` into ``nullString`` and ``Just str`` into ``mkString
@@ -256,46 +268,43 @@ entering anything:
     Main> :exec main
     > free(): invalid pointer
 
-The Idris code which sets up the completion is fine, but there is a problem
-with the memory allocation in the C glue code.
+Here the direction of ownership is reversed. Readline calls our
+completion function and frees each non-null result. The cast in
+``mkString`` gives it a pointer into the argument, with no allocation
+that Readline can safely free.
 
-This problem arises because we haven't thought carefully enough about which
-parts of our program are responsible for allocating and freeing strings.
-When Idris calls a foreign function that returns a string, it copies the
-string to the Idris heap and frees it immediately. But, if the foreign
-library also frees the string, it ends up being freed twice. This is what's
-happening here: the callback passed to ``prim__setCompletion`` frees the string
-and puts it onto the Idris heap, but Readline also frees the string returned
-by ``prim__setCompletion`` once it has processed it. We can solve this
-problem by writing a wrapper for the completion function which reallocates
-the string, and using that in ``idrisrl_setCompletion`` instead.
+Make a copy while the argument is still valid. Add the following helper
+to the C glue, with its declaration in the header. Include ``stdlib.h``
+and ``string.h`` for the allocation and string operations.
 
 ::
 
-    rl_compentry_func_t* my_compentry;
-
-    char* compentry_wrapper(const char* text, int i) {
-        char* res = my_compentry(text, i); // my_compentry is an Idris function, so res is on the Idris heap,
-                                           // and freed on return
-        if (res != NULL) {
-            char* comp = malloc(strlen(res)+1); // comp is passed back to readline, which frees it when
-                                                // it is finished with it
-            strcpy(comp, res);
-            return comp;
+    void *copyCompletion(char *text) {
+        size_t size = strlen(text) + 1;
+        char *copy = malloc(size);
+        if (copy != NULL) {
+            memcpy(copy, text, size);
         }
-        else {
-            return NULL;
-        }
+        return copy;
     }
 
-    void idrisrl_setCompletion(rl_compentry_func_t* fn) {
-        rl_completion_entry_function = compentry_wrapper;
-        my_compentry = fn; // fn is an Idris function, called by compentry_wrapper
-    }
+Bind the helper as an effectful operation so each successful call returns
+a fresh allocation. Use it in the ``Just`` branch of the callback.
 
-So, we define the completion function in C, which calls the Idris completion
-function then makes sure the string returned by the Idris function is copied
-to the C heap.
+.. code-block:: idris
+
+    %foreign (rlib "copyCompletion")
+    prim__copyCompletion : String -> PrimIO (Ptr String)
+
+    setCompletionFn : (String -> Int -> IO (Maybe String)) -> IO ()
+    setCompletionFn fn
+        = primIO $ prim__setCompletion $ \s, i => toPrim $
+              do mstr <- fn s i
+                 case mstr of
+                      Nothing => pure nullString
+                      Just str => primIO $ prim__copyCompletion str
+
+Readline now owns the copy. The ``Nothing`` branch still returns ``NULL``.
 
 We now have a primitive API that covers the most fundamental features of the
 readline API:

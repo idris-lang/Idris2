@@ -1,24 +1,19 @@
-#include <readline/readline.h>
-#include <stdio.h>
+#include "idris_readline.h"
 #include <stdlib.h>
 #include <string.h>
 
-rl_compentry_func_t *my_compentry;
-
-char *compentry_wrapper(const char *text, int i) {
-  char *res = my_compentry(text, i); // Idris frees this
-  if (res != NULL) {
-    char *comp = malloc(strlen(res) + 1); // Readline frees this
-    strcpy(comp, res);
-    return comp;
-  } else {
-    return NULL;
+// Readline takes ownership of each non-null completion.
+void *copyCompletion(char *text) {
+  size_t size = strlen(text) + 1;
+  char *copy = malloc(size);
+  if (copy != NULL) {
+    memcpy(copy, text, size);
   }
+  return copy;
 }
 
 void idrisrl_setCompletion(rl_compentry_func_t *fn) {
-  rl_completion_entry_function = compentry_wrapper;
-  my_compentry = fn;
+  rl_completion_entry_function = fn;
 }
 
 char *getString(void *str) { return (char *)str; }
